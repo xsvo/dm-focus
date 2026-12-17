@@ -2,6 +2,11 @@ package app.dmfocus;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.ScrollView;
+import android.widget.Switch;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.text.InputType;
@@ -57,6 +62,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     static final String HOME = "https://www.instagram.com/direct/inbox/";
+    static final String FOLLOWING_FEED = "https://www.instagram.com/?variant=following";
     private static final int FILE_CHOOSER_REQUEST = 1001;
 
     // Paths that are feeds. Everything else on instagram.com is allowed.
@@ -77,6 +83,8 @@ public class MainActivity extends Activity {
     private TextView categoryEmpty;
     private ImageButton categoryButton;
     private CategoryStore store;
+    private FeedSettings feed;
+    private ImageButton feedButton;
     /** Selected category tab, or null for "All". */
     private String currentTab;
     private String currentChatId;
@@ -99,6 +107,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
 
         store = new CategoryStore(prefs);
+        feed = new FeedSettings(prefs);
 
         tabScroll = new HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
@@ -250,6 +259,11 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(0xFF0C1014);
         bar.addView(barButton(R.drawable.ic_inbox, R.string.nav_inbox, v -> webView.loadUrl(HOME)));
+        feedButton = barButton(R.drawable.ic_feed, R.string.nav_feed, v -> {
+            if (feed.allowedNow()) webView.loadUrl(FOLLOWING_FEED);
+            else updateFeedButton();
+        });
+        bar.addView(feedButton);
         bar.addView(barButton(R.drawable.ic_create, R.string.nav_create, v -> openCreate()));
         categoryButton = barButton(R.drawable.ic_folder, R.string.nav_category, v -> chooseCategoryForCurrentChat());
         categoryButton.setVisibility(View.GONE);
@@ -257,7 +271,12 @@ public class MainActivity extends Activity {
         ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
         profile.setOnLongClickListener(v -> { askUsername(); return true; });
         bar.addView(profile);
+        updateFeedButton();
         return bar;
+    }
+
+    private void updateFeedButton() {
+        if (feedButton != null) feedButton.setVisibility(feed.allowedNow() ? View.VISIBLE : View.GONE);
     }
 
     private ImageButton barButton(int icon, int label, View.OnClickListener onClick) {
@@ -343,6 +362,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------- DM categories
 
     private void onPath(String path) {
+        updateFeedButton();
         boolean inbox = path.startsWith("/direct/inbox");
         tabScroll.setVisibility(inbox ? View.VISIBLE : View.GONE);
         if (!inbox && currentTab != null) {
@@ -395,6 +415,7 @@ public class MainActivity extends Activity {
             }));
         }
         tabBar.addView(tab("+", false, v -> newCategory(null), null));
+        tabBar.addView(tab(getString(R.string.settings_chip), false, v -> openFeedSettings(), null));
     }
 
     private TextView tab(String label, boolean selected, View.OnClickListener click,
@@ -585,6 +606,90 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ---------------------------------------------------------- feed settings
+
+    private void openFeedSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+
+        Switch enabled = new Switch(this);
+        enabled.setText(R.string.feed_enable);
+        enabled.setChecked(feed.enabled);
+        box.addView(enabled);
+
+        TextView note = new TextView(this);
+        note.setText(R.string.feed_note);
+        note.setPadding(0, dp(4), 0, dp(12));
+        box.addView(note);
+
+        TextView daysLabel = new TextView(this);
+        daysLabel.setText(R.string.feed_days);
+        box.addView(daysLabel);
+        String[] names = getResources().getStringArray(R.array.weekdays);
+        CheckBox[] dayBoxes = new CheckBox[7];
+        for (int i = 0; i < 7; i++) {
+            dayBoxes[i] = new CheckBox(this);
+            dayBoxes[i].setText(names[i]);
+            dayBoxes[i].setChecked(feed.days[i]);
+            box.addView(dayBoxes[i]);
+        }
+
+        CheckBox window = new CheckBox(this);
+        window.setText(R.string.feed_window);
+        window.setChecked(feed.useWindow);
+        box.addView(window);
+
+        int[] times = {feed.startMinutes, feed.endMinutes};
+        LinearLayout timeRow = new LinearLayout(this);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button from = new Button(this);
+        Button to = new Button(this);
+        Runnable label = () -> {
+            from.setText(getString(R.string.feed_from, FeedSettings.time(times[0])));
+            to.setText(getString(R.string.feed_to, FeedSettings.time(times[1])));
+        };
+        label.run();
+        from.setOnClickListener(v -> new TimePickerDialog(this, (tp, h, m) -> {
+            times[0] = h * 60 + m;
+            label.run();
+        }, times[0] / 60, times[0] % 60, true).show());
+        to.setOnClickListener(v -> new TimePickerDialog(this, (tp, h, m) -> {
+            times[1] = h * 60 + m;
+            label.run();
+        }, times[1] / 60, times[1] % 60, true).show());
+        timeRow.addView(from, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        timeRow.addView(to, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(timeRow);
+
+        Switch reposts = new Switch(this);
+        reposts.setText(R.string.feed_reposts);
+        reposts.setChecked(feed.allowReposts);
+        reposts.setPadding(0, dp(12), 0, dp(12));
+        box.addView(reposts);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.feed_title)
+                .setView(scroll)
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    feed.enabled = enabled.isChecked();
+                    for (int i = 0; i < 7; i++) feed.days[i] = dayBoxes[i].isChecked();
+                    feed.useWindow = window.isChecked();
+                    feed.startMinutes = times[0];
+                    feed.endMinutes = times[1];
+                    feed.allowReposts = reposts.isChecked();
+                    feed.save();
+                    updateFeedButton();
+                    Toast.makeText(this, feed.allowedNow() ? R.string.feed_open_now
+                            : R.string.feed_closed_now, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     // ---------------------------------------------------------------- rules
 
     static boolean isInstagramHost(String host) {
@@ -602,11 +707,15 @@ public class MainActivity extends Activity {
                 || host.equals("accountscenter.meta.com") || host.endsWith(".meta.com");
     }
 
-    static boolean isBlocked(Uri uri) {
+    boolean isBlocked(Uri uri) {
         if (!isInstagramHost(uri.getHost())) return false;
         String host = uri.getHost().toLowerCase(Locale.ROOT);
         if (!host.equals("instagram.com") && !host.equals("www.instagram.com")) return false;
-        String path = uri.getPath() == null ? "/" : uri.getPath();
+        String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
+        if (path.equals("/") && "following".equals(uri.getQueryParameter("variant"))
+                && feed.allowedNow()) {
+            return false; // the following-only feed, on an allowed day
+        }
         return BLOCKED_PATH.matcher(path).find();
     }
 
@@ -695,6 +804,16 @@ public class MainActivity extends Activity {
 
     /** Called from focus.js when Instagram's single-page app moves to a feed. */
     private class Bridge {
+        @JavascriptInterface
+        public boolean feedAllowed() {
+            return feed.allowedNow();
+        }
+
+        @JavascriptInterface
+        public boolean allowReposts() {
+            return feed.allowReposts;
+        }
+
         @JavascriptInterface
         public void path(String p) {
             runOnUiThread(() -> onPath(p == null ? "" : p));

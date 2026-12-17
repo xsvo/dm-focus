@@ -16,7 +16,16 @@
 
   var HOME = '/direct/inbox/';
 
-  function isBlocked(p) {
+  function feedAllowed() {
+    try { return !!(window.DMFocus && window.DMFocus.feedAllowed()); } catch (e) { return false; }
+  }
+
+  function isFollowingFeed(p, search) {
+    return (p === '/' || p === '') && /(^|[?&])variant=following(&|$)/.test(search || '');
+  }
+
+  function isBlocked(p, search) {
+    if (isFollowingFeed(p, search) && feedAllowed()) return false;
     return p === '/' || p === '' ||
       /^\/reels\/?$/.test(p) ||
       (/^\/explore(\/|$)/.test(p) && !/^\/explore\/search/.test(p)) ||
@@ -33,20 +42,23 @@
   }
 
   // Block before the page renders when a blocked URL is loaded directly.
-  if (isBlocked(location.pathname)) {
+  if (isBlocked(location.pathname, location.search)) {
     location.replace(HOME);
     return;
   }
 
   var lastPath = location.pathname;
+  var lastSearch = location.search;
   var correcting = false;
 
   function check() {
     var p = location.pathname;
-    if (p === lastPath) return;
+    var q = location.search;
+    if (p === lastPath && q === lastSearch) return;
     var prev = lastPath;
+    lastSearch = q;
 
-    if (isBlocked(p)) {
+    if (isBlocked(p, q)) {
       notify();
       lastPath = HOME;
       location.replace(HOME);
@@ -194,6 +206,76 @@
     }
   }, true);
 
+  // ------------------------------------------------------- following feed
+  // Only runs on the following feed (allowed days only). Removes anything
+  // that isn't a plain post from an account you follow.
+
+  var NOT_FOLLOWED = /^(Suggested for you|Suggested posts?|Suggested reels?|Sponsored|Paid partnership|Ad|Because you (follow|liked|watched)|Based on your activity|Recommended for you)$/i;
+  var NETWORKED = /\b(liked this|commented on this|liked by people you follow|followed by .+ and \d+ others? you follow)\b/i;
+  var REPOST = /\breposted\b/i;
+
+  function postsIn(root) {
+    return root.querySelectorAll('article');
+  }
+
+  function hideEl(el) {
+    if (el.getAttribute('data-dmfocus-feed') === 'hidden') return;
+    el.setAttribute('data-dmfocus-feed', 'hidden');
+    el.style.display = 'none';
+  }
+
+  function shouldHidePost(article, allowReposts) {
+    // Post header (avatar, name, labels) is the first ~6 lines of text.
+    var head = lines(article).slice(0, 6);
+    for (var i = 0; i < head.length; i++) {
+      if (NOT_FOLLOWED.test(head[i])) return true;
+      if (NETWORKED.test(head[i])) return true;
+      if (!allowReposts && REPOST.test(head[i])) return true;
+    }
+    // A "Follow" button on a post means you don't follow that account.
+    var buttons = article.querySelectorAll('button, [role="button"]');
+    for (var j = 0; j < buttons.length; j++) {
+      if ((buttons[j].textContent || '').trim() === 'Follow') return true;
+    }
+    return false;
+  }
+
+  function cleanFeed() {
+    if (!isFollowingFeed(location.pathname, location.search)) return;
+    if (!feedAllowed()) {
+      // The allowed time ran out while you were scrolling.
+      location.replace(HOME);
+      return;
+    }
+    var allowReposts = false;
+    try { allowReposts = !!window.DMFocus.allowReposts(); } catch (e) {}
+
+    var posts = postsIn(document);
+    for (var i = 0; i < posts.length; i++) {
+      if (posts[i].getAttribute('data-dmfocus-feed')) continue;
+      if (shouldHidePost(posts[i], allowReposts)) hideEl(posts[i]);
+      else posts[i].setAttribute('data-dmfocus-feed', 'ok');
+    }
+
+    // Suggestion carousels ("Suggested for you", "Suggested posts") that
+    // aren't articles: hide the block around the heading.
+    var labels = document.querySelectorAll('span, h2, h3, div');
+    for (var k = 0; k < labels.length; k++) {
+      var el = labels[k];
+      if (el.children.length) continue;
+      var t = (el.textContent || '').trim();
+      if (!/^Suggested (for you|posts|reels)$/i.test(t)) continue;
+      var block = el;
+      // Walk up to the block that sits directly in the feed column.
+      while (block.parentElement && block.parentElement.querySelectorAll('article').length === 0
+             && block.parentElement !== document.body) {
+        block = block.parentElement;
+      }
+      if (block !== document.body) hideEl(block);
+    }
+  }
+
+  setInterval(cleanFeed, 700);
   setInterval(sweepInbox, 800);
   setTimeout(reportPath, 0);
 

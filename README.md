@@ -11,6 +11,9 @@ It is a WebView around instagram.com's mobile site. There is no Instagram API fo
 ## DM categories
 Tabs above the inbox: **All** plus categories you create with **+** (long-press a tab to rename, reorder or delete it). Inside a chat, tap the folder button in the bottom bar to move it into a category. Sorted chats disappear from All and live in their tab, but while one has a new message it shows in All too (and its tab shows a dot with a count). Everything is stored on the phone only; nothing changes in Instagram. Chats are matched to inbox rows by their display name, so if someone renames a group chat, move it again.
 
+## Following-only feed (optional)
+Off by default. Tap **⚙ Feed** at the end of the inbox tabs to turn it on, pick the days (and optionally a time window), and choose whether reposts are shown. On an allowed day a feed button appears in the bottom bar and opens Instagram's Following feed. Suggested posts, ads, sponsored and paid-partnership posts, posts from accounts you don't follow, and posts shown because someone liked or commented on them are removed. Reposts are hidden unless you allow them. Reels and Explore stay blocked every day, and the feed closes itself when the allowed time ends.
+
 ## Build the APK
 
 ### Option A: GitHub Actions (no tools needed)

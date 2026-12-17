@@ -24,4 +24,21 @@
     <string name="cat_delete">Delete</string>
     <string name="cat_delete_confirm">Delete %1$s?</string>
     <string name="cat_delete_message">Its chats go back to All. Nothing in Instagram changes.</string>
+    <string name="nav_feed">Following feed</string>
+    <string name="settings_chip">⚙ Feed</string>
+    <string name="feed_title">Following-only feed</string>
+    <string name="feed_enable">Allow the following feed on set days</string>
+    <string name="feed_note">Only posts from accounts you follow, newest first. Suggested posts, ads, sponsored and paid-partnership posts, and posts shown because someone liked or commented on them are removed. Reels and Explore stay blocked every day.</string>
+    <string name="feed_days">Days</string>
+    <string name="feed_window">Only between set times</string>
+    <string name="feed_from">From %1$s</string>
+    <string name="feed_to">Until %1$s</string>
+    <string name="feed_reposts">Show reposts</string>
+    <string name="save">Save</string>
+    <string name="feed_open_now">Feed is open now: tap the feed button at the bottom</string>
+    <string name="feed_closed_now">Feed is closed right now</string>
+    <string-array name="weekdays">
+        <item>Monday</item><item>Tuesday</item><item>Wednesday</item><item>Thursday</item>
+        <item>Friday</item><item>Saturday</item><item>Sunday</item>
+    </string-array>
 </resources>
