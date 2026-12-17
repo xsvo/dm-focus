@@ -613,6 +613,18 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(8), dp(24), 0);
 
+        Switch hideNotes = new Switch(this);
+        hideNotes.setText(R.string.hide_notes);
+        hideNotes.setChecked(prefs.getBoolean("hide_notes", false));
+        hideNotes.setPadding(0, dp(8), 0, dp(16));
+        box.addView(hideNotes);
+
+        TextView feedHeader = new TextView(this);
+        feedHeader.setText(R.string.feed_title);
+        feedHeader.setTextSize(18);
+        feedHeader.setPadding(0, dp(8), 0, dp(4));
+        box.addView(feedHeader);
+
         Switch enabled = new Switch(this);
         enabled.setText(R.string.feed_enable);
         enabled.setChecked(feed.enabled);
@@ -672,9 +684,10 @@ public class MainActivity extends Activity {
         scroll.addView(box);
 
         new AlertDialog.Builder(this)
-                .setTitle(R.string.feed_title)
+                .setTitle(R.string.settings_title)
                 .setView(scroll)
                 .setPositiveButton(R.string.save, (d, w) -> {
+                    prefs.edit().putBoolean("hide_notes", hideNotes.isChecked()).apply();
                     feed.enabled = enabled.isChecked();
                     for (int i = 0; i < 7; i++) feed.days[i] = dayBoxes[i].isChecked();
                     feed.useWindow = window.isChecked();
@@ -807,6 +820,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean feedAllowed() {
             return feed.allowedNow();
+        }
+
+        @JavascriptInterface
+        public boolean hideNotes() {
+            return prefs.getBoolean("hide_notes", false);
         }
 
         @JavascriptInterface

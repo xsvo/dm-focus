@@ -126,7 +126,11 @@
   }
 
   function findRows() {
-    var cands = document.querySelectorAll(
+    return findRowsIn(document);
+  }
+
+  function findRowsIn(root) {
+    var cands = root.querySelectorAll(
       'a[href*="/direct/t/"], [role="button"], [role="listitem"], [role="link"]');
     var rows = [];
     for (var i = 0; i < cands.length; i++) if (isRow(cands[i])) rows.push(cands[i]);
@@ -151,8 +155,61 @@
     return false;
   }
 
+  // A chat row's preview ends in a time ("· 1d", "7m") or a sent/seen status.
+  function isThreadRow(row) {
+    var t = row.innerText || '';
+    return /·\s*\d+\s*[smhdwy]\b|\b(Sent|Seen|Active)\b|\d+[smhdw]\s*$/.test(t);
+  }
+
+  // The notes tray: the block around "Your note", stopping before it would
+  // swallow the search box, the Primary/General tabs or any chat row.
+  function findNotesTray() {
+    var leaves = document.querySelectorAll('span, div');
+    var start = null;
+    for (var i = 0; i < leaves.length; i++) {
+      if (!leaves[i].children.length && (leaves[i].textContent || '').trim() === 'Your note') {
+        start = leaves[i];
+        break;
+      }
+    }
+    if (!start) return null;
+    var tray = start;
+    while (tray.parentElement && tray.parentElement !== document.body) {
+      var up = tray.parentElement;
+      if (up.querySelector('input, textarea')) break;
+      if (/\bPrimary\b|\bRequests\b/.test(up.innerText || '')) break;
+      var rows = findRowsIn(up);
+      var hasChat = false;
+      for (var j = 0; j < rows.length; j++) if (isThreadRow(rows[j])) { hasChat = true; break; }
+      if (hasChat) break;
+      tray = up;
+    }
+    return tray;
+  }
+
+  function hideNotes() {
+    try { return !!(window.DMFocus && window.DMFocus.hideNotes()); } catch (e) { return false; }
+  }
+
+  function sweepNotes() {
+    var hide = hideNotes();
+    var tray = hide ? findNotesTray() : null;
+    if (tray && hide && tray.style.display !== 'none') {
+      tray.setAttribute('data-dmfocus-notes', '1');
+      tray.style.display = 'none';
+    }
+    if (!hide) {
+      var prev = document.querySelectorAll('[data-dmfocus-notes]');
+      for (var i = 0; i < prev.length; i++) {
+        prev[i].removeAttribute('data-dmfocus-notes');
+        prev[i].style.display = '';
+      }
+    }
+  }
+
   function sweepInbox() {
     if (location.pathname.indexOf('/direct/inbox') !== 0) return;
+    if (!document.querySelector('[data-dmfocus-notes]') || !hideNotes()) sweepNotes();
     var rows = findRows();
     var report = [];
     rows.forEach(function (row) {
@@ -299,7 +356,10 @@
     'a[href^="/explore/tags/"], a[href^="/explore/locations/"]' +
     '{ display: none !important; }' +
     // Keep a single reel from scrolling into the next one.
-    'html.dmfocus-reel, html.dmfocus-reel body { overscroll-behavior: none !important; }';
+    'html.dmfocus-reel, html.dmfocus-reel body { overscroll-behavior: none !important; }' +
+    // The inbox's back arrow only leads to the (blocked) home feed.
+    'html.dmfocus-inbox :is(a, button, [role="button"]):has(svg[aria-label="Back"]),' +
+    'html.dmfocus-inbox svg[aria-label="Back"] { visibility: hidden !important; pointer-events: none !important; }';
 
   function addStyle() {
     if (document.getElementById('dmfocus-style')) return;
@@ -314,6 +374,7 @@
   function markReel() {
     if (!document.documentElement) return;
     document.documentElement.classList.toggle('dmfocus-reel', !!reelId(location.pathname));
+    document.documentElement.classList.toggle('dmfocus-inbox', location.pathname.indexOf('/direct/inbox') === 0);
   }
 
   // Used by the app's "New post" button: taps Instagram's own create button.

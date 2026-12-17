@@ -25,7 +25,9 @@
     <string name="cat_delete_confirm">Delete %1$s?</string>
     <string name="cat_delete_message">Its chats go back to All. Nothing in Instagram changes.</string>
     <string name="nav_feed">Following feed</string>
-    <string name="settings_chip">⚙ Feed</string>
+    <string name="settings_chip">⚙ Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="hide_notes">Hide notes above the inbox</string>
     <string name="feed_title">Following-only feed</string>
     <string name="feed_enable">Allow the following feed on set days</string>
     <string name="feed_note">Only posts from accounts you follow, newest first. Suggested posts, ads, sponsored and paid-partnership posts, and posts shown because someone liked or commented on them are removed. Reels and Explore stay blocked every day.</string>
