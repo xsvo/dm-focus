@@ -110,6 +110,19 @@
     document.documentElement.classList.toggle('dmfocus-reel', !!reelId(location.pathname));
   }
 
+  // Used by the app's "New post" button: taps Instagram's own create button.
+  window.__dmFocusCreate = function () {
+    var labels = ['New post', 'Create', 'New story', 'Add to story'];
+    for (var i = 0; i < labels.length; i++) {
+      var el = document.querySelector('[aria-label="' + labels[i] + '"]');
+      if (!el) continue;
+      var target = el.closest('a, button, [role="button"], [role="link"]') || el;
+      target.click();
+      return true;
+    }
+    return false;
+  };
+
   addStyle();
   document.addEventListener('DOMContentLoaded', addStyle);
   setInterval(function () { addStyle(); markReel(); }, 1000);

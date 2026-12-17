@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">DM Focus</string>
     <string name="blocked_toast">Feeds are switched off in DM Focus</string>
+    <string name="nav_inbox">Messages</string>
+    <string name="nav_create">New post or story</string>
+    <string name="nav_profile">My profile (long-press to change username)</string>
+    <string name="ask_username">Your Instagram username</string>
 </resources>

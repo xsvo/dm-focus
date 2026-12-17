@@ -1,6 +1,16 @@
 package app.dmfocus;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -45,7 +55,12 @@ public class MainActivity extends Activity {
             + "|^/explore(?!/search)(/.*)?$"          // Explore grid (search is allowed)
             + "|^/[^/]+/feed/?$");                   // legacy feed URLs
 
+    private static final String PREFS = "dmfocus";
+    private static final String KEY_USERNAME = "username";
+
     private WebView webView;
+    private LinearLayout bottomBar;
+    private SharedPreferences prefs;
     private ValueCallback<Uri[]> fileCallback;
     private String focusScript;
 
@@ -55,11 +70,23 @@ public class MainActivity extends Activity {
 
         focusScript = readAsset("focus.js");
 
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.BLACK);
+
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
-        webView.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(webView);
+        root.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        bottomBar = buildBottomBar();
+        root.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+
+        setContentView(root);
+        applyInsets(root);
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -142,6 +169,122 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    // ---------------------------------------------------------- layout
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Android 15 draws apps behind the status bar, navigation bar and keyboard.
+     * Pad the content so nothing sits under them, and hide our bar while typing.
+     */
+    private void applyInsets(View root) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return; // older Android resizes for us
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            boolean typing = ime.bottom > bars.bottom;
+            bottomBar.setVisibility(typing ? View.GONE : View.VISIBLE);
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return WindowInsets.CONSUMED;
+        });
+    }
+
+    private LinearLayout buildBottomBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xFF0C1014);
+        bar.addView(barButton(R.drawable.ic_inbox, R.string.nav_inbox, v -> webView.loadUrl(HOME)));
+        bar.addView(barButton(R.drawable.ic_create, R.string.nav_create, v -> openCreate()));
+        ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
+        profile.setOnLongClickListener(v -> { askUsername(); return true; });
+        bar.addView(profile);
+        return bar;
+    }
+
+    private ImageButton barButton(int icon, int label, View.OnClickListener onClick) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(icon);
+        b.setContentDescription(getString(label));
+        b.setTooltipText(getString(label));
+        android.util.TypedValue tv = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+        b.setBackgroundResource(tv.resourceId);
+        b.setOnClickListener(onClick);
+        b.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        return b;
+    }
+
+    // ---------------------------------------------------------- profile / create
+
+    private void openProfile() {
+        String user = prefs.getString(KEY_USERNAME, null);
+        if (user != null) {
+            webView.loadUrl("https://www.instagram.com/" + user + "/");
+            return;
+        }
+        // Look up the logged-in username once from Instagram's own web API.
+        String id = cookie("ds_user_id");
+        if (id == null) {
+            askUsername();
+            return;
+        }
+        webView.evaluateJavascript(
+                "fetch('/api/v1/users/" + id.replaceAll("[^0-9]", "") + "/info/',"
+                + "{headers:{'X-IG-App-ID':'936619743392459'},credentials:'include'})"
+                + ".then(function(r){return r.json()})"
+                + ".then(function(j){DMFocus.username(j.user.username)})"
+                + ".catch(function(){DMFocus.username('')});", null);
+    }
+
+    private void onUsername(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9._]{1,30}")) {
+            askUsername();
+            return;
+        }
+        prefs.edit().putString(KEY_USERNAME, name).apply();
+        webView.loadUrl("https://www.instagram.com/" + name + "/");
+    }
+
+    private void askUsername() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        input.setHint("username");
+        input.setText(prefs.getString(KEY_USERNAME, ""));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.ask_username)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String name = input.getText().toString().trim().replaceFirst("^@", "");
+                    if (name.matches("[A-Za-z0-9._]{1,30}")) onUsername(name);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Tap Instagram's own "New post" button, opening the profile first if it isn't on screen. */
+    private void openCreate() {
+        webView.evaluateJavascript("window.__dmFocusCreate ? window.__dmFocusCreate() : false", value -> {
+            if (!"true".equals(value)) {
+                prefs.edit().putBoolean("pendingCreate", true).apply();
+                openProfile();
+            }
+        });
+    }
+
+    private String cookie(String name) {
+        String all = CookieManager.getInstance().getCookie("https://www.instagram.com");
+        if (all == null) return null;
+        for (String part : all.split(";")) {
+            String[] kv = part.trim().split("=", 2);
+            if (kv.length == 2 && kv[0].equals(name) && !kv[1].isEmpty()) return kv[1];
+        }
+        return null;
+    }
+
     // ---------------------------------------------------------------- rules
 
     static boolean isInstagramHost(String host) {
@@ -214,6 +357,12 @@ public class MainActivity extends Activity {
             // The script guards itself, so running it twice is harmless.
             if (url != null && isInstagramHost(Uri.parse(url).getHost())) {
                 view.evaluateJavascript(focusScript, null);
+                if (prefs.getBoolean("pendingCreate", false)) {
+                    prefs.edit().putBoolean("pendingCreate", false).apply();
+                    // Give Instagram's app a moment to draw its nav bar.
+                    view.postDelayed(() -> view.evaluateJavascript(
+                            "window.__dmFocusCreate && window.__dmFocusCreate()", null), 2500);
+                }
             }
         }
     }
@@ -246,6 +395,11 @@ public class MainActivity extends Activity {
 
     /** Called from focus.js when Instagram's single-page app moves to a feed. */
     private class Bridge {
+        @JavascriptInterface
+        public void username(String name) {
+            runOnUiThread(() -> onUsername(name));
+        }
+
         @JavascriptInterface
         public void blocked() {
             runOnUiThread(() -> Toast.makeText(MainActivity.this,
