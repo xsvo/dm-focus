@@ -13,7 +13,7 @@ It is a WebView around instagram.com's mobile site. There is no Instagram API fo
 ### Option A: GitHub Actions (no tools needed)
 1. Put this folder in a (private) GitHub repository and push.
 2. Open the repo's **Actions** tab, then the latest **Build APK** run.
-3. Download the `DMFocus-apk` artifact, unzip it, and copy `app-release.apk` to your phone.
+3. When it finishes, open the repo's **Releases** page (`/releases/latest`) and download `DMFocus.apk`, ideally straight from your phone.
 
 ### Option B: Android Studio
 1. Open this folder in Android Studio (Ladybug or newer) and let it sync.
