@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">DM Focus</string>
+    <string name="blocked_toast">Feeds are switched off in DM Focus</string>
+</resources>
