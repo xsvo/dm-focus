@@ -857,6 +857,14 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> onInboxRows(json));
         }
 
+        /** Quietly saves your username when the inbox header shows it. */
+        @JavascriptInterface
+        public void rememberUsername(String name) {
+            if (name != null && name.matches("[A-Za-z0-9._]{1,30}")) {
+                prefs.edit().putString(KEY_USERNAME, name).apply();
+            }
+        }
+
         @JavascriptInterface
         public void username(String name) {
             runOnUiThread(() -> onUsername(name));

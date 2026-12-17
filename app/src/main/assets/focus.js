@@ -395,8 +395,45 @@
   }
 
   // ------------------------------------------------------------ username
+  // The inbox header shows your username next to a down-arrow (account switcher).
+  function usernameFromHeader() {
+    var VALID = /^[A-Za-z0-9._]{1,30}$/;
+    var SKIP = /^(Primary|General|Requests|Search|Messages|Inbox|Chats)$/i;
+    var leaves = document.querySelectorAll('span, div, h1, h2');
+    var fallback = '';
+    for (var i = 0; i < leaves.length; i++) {
+      var el = leaves[i];
+      if (el.children.length) continue;
+      var t = (el.textContent || '').trim();
+      if (!VALID.test(t) || SKIP.test(t)) continue;
+      var r = el.getBoundingClientRect();
+      if (r.top > 200 || r.height === 0) continue;
+      // Look a few levels up for the chevron icon beside it.
+      var up = el;
+      for (var k = 0; k < 4 && up; k++, up = up.parentElement) {
+        var svg = up.querySelector('svg[aria-label]');
+        if (svg && /chevron|down|switch|account/i.test(svg.getAttribute('aria-label'))) return t;
+      }
+      // No labelled chevron: accept it if it sits in a tappable header button.
+      if (!fallback && el.closest('header, [role="banner"]') && el.closest('button, [role="button"]')) fallback = t;
+    }
+    return fallback;
+  }
+
+  var rememberedUser = '';
+  setInterval(function () {
+    if (location.pathname.indexOf('/direct/inbox') !== 0) return;
+    var u = usernameFromHeader();
+    if (u && u !== rememberedUser) {
+      rememberedUser = u;
+      bridge(function (b) { b.rememberUsername(u); });
+    }
+  }, 1500);
+
   window.__dmFocusFindUsername = function (userId) {
     var VALID = /^[A-Za-z0-9._]{1,30}$/;
+    var fromHeader = location.pathname.indexOf('/direct/inbox') === 0 ? usernameFromHeader() : '';
+    if (fromHeader) return Promise.resolve(fromHeader);
     // 1. Profile-picture links in Instagram's own nav: <a href="/name/"><img alt="name's profile picture">
     var imgs = document.querySelectorAll('img[alt$="profile picture"]');
     for (var i = 0; i < imgs.length; i++) {
