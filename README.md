@@ -8,6 +8,9 @@ An Android app that opens Instagram straight to your DMs, with the feeds switche
 
 It is a WebView around instagram.com's mobile site. There is no Instagram API for DMs, so this is the only practical approach. You log in once inside the app and it stays logged in.
 
+## DM categories
+Tabs above the inbox: **All** plus categories you create with **+** (long-press a tab to rename, reorder or delete it). Inside a chat, tap the folder button in the bottom bar to move it into a category. Sorted chats disappear from All and live in their tab, but while one has a new message it shows in All too (and its tab shows a dot with a count). Everything is stored on the phone only; nothing changes in Instagram. Chats are matched to inbox rows by their display name, so if someone renames a group chat, move it again.
+
 ## Build the APK
 
 ### Option A: GitHub Actions (no tools needed)

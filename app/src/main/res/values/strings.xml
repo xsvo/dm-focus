@@ -5,4 +5,23 @@
     <string name="nav_create">New post or story</string>
     <string name="nav_profile">My profile (long-press to change username)</string>
     <string name="ask_username">Your Instagram username</string>
+    <string name="nav_category">Move chat to a category</string>
+    <string name="tab_all">All</string>
+    <string name="new_message">New message</string>
+    <string name="category_empty">No chats here yet.\n\nOpen a chat and tap the folder button at the bottom to move it here.</string>
+    <string name="category_none">No category (show in All)</string>
+    <string name="category_new">New category…</string>
+    <string name="category_hint">e.g. Uni friends</string>
+    <string name="move_title">Move %1$s to</string>
+    <string name="moved_to">%1$s moved to %2$s</string>
+    <string name="moved_out">%1$s is back in All</string>
+    <string name="chat_name_title">Name this chat</string>
+    <string name="chat_name_message">Type the name exactly as it shows in your inbox, so it can be sorted there.</string>
+    <string name="chat_name_hint">Name in your inbox</string>
+    <string name="cat_rename">Rename</string>
+    <string name="cat_left">Move left</string>
+    <string name="cat_right">Move right</string>
+    <string name="cat_delete">Delete</string>
+    <string name="cat_delete_confirm">Delete %1$s?</string>
+    <string name="cat_delete_message">Its chats go back to All. Nothing in Instagram changes.</string>
 </resources>

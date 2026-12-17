@@ -71,7 +71,131 @@
     }
 
     lastPath = p;
+    reportPath();
   }
+
+  // ------------------------------------------------------------ DM categories
+  // Category data lives in the app. The page reports the inbox rows it sees
+  // (name + unread) and hides the rows the app says belong to a category,
+  // unless they have a new message.
+
+  var hidden = {};
+  var lastRowsSig = '';
+
+  function bridge(fn) {
+    try { if (window.DMFocus) fn(window.DMFocus); } catch (e) {}
+  }
+
+  function reportPath() {
+    var p = location.pathname;
+    bridge(function (b) { b.path(p); });
+    var m = /^\/direct\/t\/([^\/]+)/.exec(p);
+    if (m) {
+      var name = '';
+      try {
+        var last = JSON.parse(sessionStorage.getItem('dmfLastRow') || 'null');
+        if (last && Date.now() - last.t < 15000) name = last.name;
+      } catch (e) {}
+      bridge(function (b) { b.chatOpened(m[1], name); });
+    }
+  }
+
+  function lines(el) {
+    return (el.innerText || '').split('\n').map(function (x) { return x.trim(); })
+      .filter(function (x) { return x; });
+  }
+
+  // An inbox row: clickable, has an avatar, and 2-4 short lines of text
+  // ("Name" / "Last message · 1d"). Containers of several rows have more lines.
+  function isRow(el) {
+    if (!el.querySelector || !el.querySelector('img')) return false;
+    var l = lines(el);
+    return l.length >= 2 && l.length <= 4 && (el.innerText || '').length < 300;
+  }
+
+  function findRows() {
+    var cands = document.querySelectorAll(
+      'a[href*="/direct/t/"], [role="button"], [role="listitem"], [role="link"]');
+    var rows = [];
+    for (var i = 0; i < cands.length; i++) if (isRow(cands[i])) rows.push(cands[i]);
+    // Keep the outermost element of each row.
+    return rows.filter(function (r) {
+      for (var j = 0; j < rows.length; j++) if (rows[j] !== r && rows[j].contains(r)) return false;
+      return true;
+    });
+  }
+
+  function isUnread(row, l) {
+    if (row.querySelector('[aria-label*="nread"]')) return true;
+    // Instagram shows the message preview in bold while it's unread.
+    var spans = row.querySelectorAll('span, div');
+    for (var i = 0; i < spans.length; i++) {
+      var sp = spans[i];
+      if (sp.children.length) continue;
+      var t = (sp.textContent || '').trim();
+      if (!t || t === l[0] || l[1].indexOf(t) !== 0) continue;
+      if (parseInt(getComputedStyle(sp).fontWeight, 10) >= 600) return true;
+    }
+    return false;
+  }
+
+  function sweepInbox() {
+    if (location.pathname.indexOf('/direct/inbox') !== 0) return;
+    var rows = findRows();
+    var report = [];
+    rows.forEach(function (row) {
+      var l = lines(row);
+      var name = l[0];
+      var unread = isUnread(row, l);
+      report.push({ name: name, unread: unread });
+      var hide = !!hidden[name] && !unread;
+      if (hide && row.style.display !== 'none') {
+        row.setAttribute('data-dmfocus-hidden', '1');
+        row.style.display = 'none';
+      } else if (!hide && row.getAttribute('data-dmfocus-hidden')) {
+        row.removeAttribute('data-dmfocus-hidden');
+        row.style.display = '';
+      }
+    });
+    var sig = JSON.stringify(report);
+    if (sig !== lastRowsSig) {
+      lastRowsSig = sig;
+      bridge(function (b) { b.inboxRows(sig); });
+    }
+  }
+
+  window.__dmFocusSetHidden = function (names) {
+    hidden = {};
+    (names || []).forEach(function (n) { hidden[n] = true; });
+    // Show everything again; the next sweep re-hides what it should.
+    var prev = document.querySelectorAll('[data-dmfocus-hidden]');
+    for (var i = 0; i < prev.length; i++) {
+      prev[i].removeAttribute('data-dmfocus-hidden');
+      prev[i].style.display = '';
+    }
+    sweepInbox();
+  };
+
+  // Remember which inbox row was tapped, so the chat that opens gets its name.
+  document.addEventListener('click', function (e) {
+    if (location.pathname.indexOf('/direct/inbox') !== 0) return;
+    var el = e.target;
+    while (el && el !== document.body) {
+      if (isRow(el)) {
+        var outer = el;
+        while (outer.parentElement && isRow(outer.parentElement)) outer = outer.parentElement;
+        try {
+          sessionStorage.setItem('dmfLastRow',
+            JSON.stringify({ name: lines(outer)[0], t: Date.now() }));
+        } catch (err) {}
+        return;
+      }
+      el = el.parentElement;
+    }
+  }, true);
+
+  setInterval(sweepInbox, 800);
+  setTimeout(reportPath, 0);
 
   ['pushState', 'replaceState'].forEach(function (name) {
     var orig = history[name];

@@ -8,7 +8,12 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ListView;
+import android.widget.TextView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.content.ActivityNotFoundException;
@@ -30,11 +35,17 @@ import android.widget.Toast;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.List;
+import java.util.regex.Matcher;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -60,6 +71,17 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private LinearLayout bottomBar;
+    private HorizontalScrollView tabScroll;
+    private LinearLayout tabBar;
+    private ListView categoryList;
+    private TextView categoryEmpty;
+    private ImageButton categoryButton;
+    private CategoryStore store;
+    /** Selected category tab, or null for "All". */
+    private String currentTab;
+    private String currentChatId;
+    private String currentChatName = "";
+    private static final Pattern CHAT_PATH = Pattern.compile("^/direct/t/([^/]+)/?");
     private SharedPreferences prefs;
     private ValueCallback<Uri[]> fileCallback;
     private String focusScript;
@@ -76,9 +98,36 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
 
+        store = new CategoryStore(prefs);
+
+        tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setBackgroundColor(0xFF0C1014);
+        tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setPadding(dp(8), 0, dp(8), 0);
+        tabScroll.addView(tabBar);
+        root.addView(tabScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        FrameLayout content = new FrameLayout(this);
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
-        root.addView(webView, new LinearLayout.LayoutParams(
+        content.addView(webView);
+        categoryList = new ListView(this);
+        categoryList.setBackgroundColor(0xFF0C1014);
+        categoryList.setDividerHeight(0);
+        categoryList.setVisibility(View.GONE);
+        content.addView(categoryList);
+        categoryEmpty = new TextView(this);
+        categoryEmpty.setTextColor(0xFFA8B3BD);
+        categoryEmpty.setTextSize(15);
+        categoryEmpty.setGravity(Gravity.CENTER);
+        categoryEmpty.setPadding(dp(32), 0, dp(32), 0);
+        categoryEmpty.setText(R.string.category_empty);
+        categoryEmpty.setVisibility(View.GONE);
+        content.addView(categoryEmpty);
+        root.addView(content, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         bottomBar = buildBottomBar();
@@ -87,6 +136,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         applyInsets(root);
+        refreshTabs();
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -154,7 +204,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) {
+        if (currentTab != null) {
+            selectTab(null);
+        } else if (webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
@@ -199,6 +251,9 @@ public class MainActivity extends Activity {
         bar.setBackgroundColor(0xFF0C1014);
         bar.addView(barButton(R.drawable.ic_inbox, R.string.nav_inbox, v -> webView.loadUrl(HOME)));
         bar.addView(barButton(R.drawable.ic_create, R.string.nav_create, v -> openCreate()));
+        categoryButton = barButton(R.drawable.ic_folder, R.string.nav_category, v -> chooseCategoryForCurrentChat());
+        categoryButton.setVisibility(View.GONE);
+        bar.addView(categoryButton);
         ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
         profile.setOnLongClickListener(v -> { askUsername(); return true; });
         bar.addView(profile);
@@ -283,6 +338,251 @@ public class MainActivity extends Activity {
             if (kv.length == 2 && kv[0].equals(name) && !kv[1].isEmpty()) return kv[1];
         }
         return null;
+    }
+
+    // ---------------------------------------------------------- DM categories
+
+    private void onPath(String path) {
+        boolean inbox = path.startsWith("/direct/inbox");
+        tabScroll.setVisibility(inbox ? View.VISIBLE : View.GONE);
+        if (!inbox && currentTab != null) {
+            currentTab = null;
+            showCategoryList(false);
+            refreshTabs();
+        }
+        Matcher m = CHAT_PATH.matcher(path);
+        if (m.find() && !m.group(1).equals("new")) {
+            currentChatId = m.group(1);
+        } else {
+            currentChatId = null;
+            currentChatName = "";
+        }
+        categoryButton.setVisibility(currentChatId != null ? View.VISIBLE : View.GONE);
+        pushHidden();
+    }
+
+    /** Tell the page which inbox rows belong to a category (hidden from "All"). */
+    private void pushHidden() {
+        webView.evaluateJavascript("window.__dmFocusSetHidden && window.__dmFocusSetHidden("
+                + store.hiddenNames().toString() + ")", null);
+    }
+
+    private void onInboxRows(String json) {
+        try {
+            JSONArray rows = new JSONArray(json);
+            store.unreadNames.clear();
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject r = rows.getJSONObject(i);
+                if (r.optBoolean("unread")) store.unreadNames.add(r.optString("name"));
+            }
+        } catch (JSONException ignored) {
+            return;
+        }
+        refreshTabs();
+        if (currentTab != null) showCategoryList(true);
+    }
+
+    private void refreshTabs() {
+        tabBar.removeAllViews();
+        tabBar.addView(tab(getString(R.string.tab_all), currentTab == null,
+                v -> selectTab(null), null));
+        for (String c : store.categories) {
+            int n = store.unreadCount(c);
+            String label = n > 0 ? c + "  \u25CF " + n : c;
+            tabBar.addView(tab(label, c.equals(currentTab), v -> selectTab(c), v -> {
+                manageCategory(c);
+                return true;
+            }));
+        }
+        tabBar.addView(tab("+", false, v -> newCategory(null), null));
+    }
+
+    private TextView tab(String label, boolean selected, View.OnClickListener click,
+                         View.OnLongClickListener longClick) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(14);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setTextColor(selected ? 0xFF0C1014 : 0xFFF2F5F8);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(selected ? 0xFFF2F5F8 : 0xFF262C33);
+        t.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        lp.setMargins(dp(4), dp(6), dp(4), dp(6));
+        t.setLayoutParams(lp);
+        t.setOnClickListener(click);
+        if (longClick != null) t.setOnLongClickListener(longClick);
+        return t;
+    }
+
+    private void selectTab(String category) {
+        currentTab = category;
+        refreshTabs();
+        showCategoryList(category != null);
+        if (category == null && !Uri.parse(String.valueOf(webView.getUrl())).getPath().startsWith("/direct/inbox")) {
+            webView.loadUrl(HOME);
+        }
+    }
+
+    private void showCategoryList(boolean show) {
+        if (!show || currentTab == null) {
+            categoryList.setVisibility(View.GONE);
+            categoryEmpty.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
+            return;
+        }
+        List<CategoryStore.Chat> chats = store.inCategory(currentTab);
+        categoryList.setAdapter(new ArrayAdapter<CategoryStore.Chat>(this, 0, chats) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView row = convertView instanceof TextView ? (TextView) convertView : new TextView(getContext());
+                CategoryStore.Chat c = getItem(position);
+                boolean unread = store.unreadNames.contains(c.name);
+                row.setText(unread ? c.name + "\n" + getString(R.string.new_message) : c.name);
+                row.setTextSize(17);
+                row.setTextColor(0xFFF2F5F8);
+                row.setTypeface(null, unread ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                row.setPadding(dp(20), dp(16), dp(20), dp(16));
+                return row;
+            }
+        });
+        categoryList.setOnItemClickListener((parent, view, pos, id) -> {
+            CategoryStore.Chat c = chats.get(pos);
+            currentTab = null;
+            refreshTabs();
+            showCategoryList(false);
+            webView.loadUrl("https://www.instagram.com/direct/t/" + c.id + "/");
+        });
+        categoryList.setOnItemLongClickListener((parent, view, pos, id) -> {
+            CategoryStore.Chat c = chats.get(pos);
+            chooseCategory(c.id, c.name);
+            return true;
+        });
+        webView.setVisibility(View.INVISIBLE);
+        categoryList.setVisibility(chats.isEmpty() ? View.GONE : View.VISIBLE);
+        categoryEmpty.setVisibility(chats.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void chooseCategoryForCurrentChat() {
+        if (currentChatId == null) return;
+        CategoryStore.Chat known = store.chat(currentChatId);
+        String name = !currentChatName.isEmpty() ? currentChatName : known != null ? known.name : "";
+        if (name.isEmpty()) {
+            // We didn't catch the chat's name from the inbox; ask once.
+            EditText input = new EditText(this);
+            input.setHint(R.string.chat_name_hint);
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.chat_name_title)
+                    .setMessage(R.string.chat_name_message)
+                    .setView(input)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> {
+                        String n = input.getText().toString().trim();
+                        if (!n.isEmpty()) chooseCategory(currentChatId, n);
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
+        chooseCategory(currentChatId, name);
+    }
+
+    private void chooseCategory(String chatId, String chatName) {
+        CategoryStore.Chat c = store.chat(chatId);
+        String current = c != null ? c.category : null;
+        int n = store.categories.size();
+        String[] items = new String[n + 2];
+        items[0] = getString(R.string.category_none);
+        for (int i = 0; i < n; i++) items[i + 1] = store.categories.get(i);
+        items[n + 1] = getString(R.string.category_new);
+        int checked = current == null ? 0 : store.categories.indexOf(current) + 1;
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.move_title, chatName))
+                .setSingleChoiceItems(items, checked, (d, which) -> {
+                    d.dismiss();
+                    if (which == 0) {
+                        assign(chatId, chatName, null);
+                    } else if (which == n + 1) {
+                        newCategory(name -> assign(chatId, chatName, name));
+                    } else {
+                        assign(chatId, chatName, store.categories.get(which - 1));
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void assign(String chatId, String chatName, String category) {
+        store.assign(chatId, chatName, category);
+        Toast.makeText(this, category == null
+                ? getString(R.string.moved_out, chatName)
+                : getString(R.string.moved_to, chatName, category), Toast.LENGTH_SHORT).show();
+        refreshTabs();
+        pushHidden();
+        if (currentTab != null) showCategoryList(true);
+    }
+
+    private interface NameCallback { void done(String name); }
+
+    private void newCategory(NameCallback then) {
+        EditText input = new EditText(this);
+        input.setHint(R.string.category_hint);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.category_new)
+                .setView(input)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (store.addCategory(name)) {
+                        refreshTabs();
+                        if (then != null) then.done(name);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void manageCategory(String category) {
+        String[] actions = {
+                getString(R.string.cat_rename), getString(R.string.cat_left),
+                getString(R.string.cat_right), getString(R.string.cat_delete)};
+        new AlertDialog.Builder(this)
+                .setTitle(category)
+                .setItems(actions, (d, which) -> {
+                    if (which == 0) {
+                        EditText input = new EditText(this);
+                        input.setText(category);
+                        new AlertDialog.Builder(this)
+                                .setTitle(R.string.cat_rename)
+                                .setView(input)
+                                .setPositiveButton(android.R.string.ok, (d2, w2) -> {
+                                    String to = input.getText().toString().trim();
+                                    store.renameCategory(category, to);
+                                    if (category.equals(currentTab) && store.categories.contains(to)) currentTab = to;
+                                    refreshTabs();
+                                })
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .show();
+                    } else if (which == 1 || which == 2) {
+                        store.moveCategory(category, which == 1 ? -1 : 1);
+                        refreshTabs();
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle(getString(R.string.cat_delete_confirm, category))
+                                .setMessage(R.string.cat_delete_message)
+                                .setPositiveButton(R.string.cat_delete, (d2, w2) -> {
+                                    store.deleteCategory(category);
+                                    if (category.equals(currentTab)) currentTab = null;
+                                    refreshTabs();
+                                    showCategoryList(currentTab != null);
+                                    pushHidden();
+                                })
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .show();
+                    }
+                })
+                .show();
     }
 
     // ---------------------------------------------------------------- rules
@@ -395,6 +695,25 @@ public class MainActivity extends Activity {
 
     /** Called from focus.js when Instagram's single-page app moves to a feed. */
     private class Bridge {
+        @JavascriptInterface
+        public void path(String p) {
+            runOnUiThread(() -> onPath(p == null ? "" : p));
+        }
+
+        @JavascriptInterface
+        public void chatOpened(String id, String name) {
+            runOnUiThread(() -> {
+                if (id == null || !id.equals(currentChatId)) return;
+                currentChatName = name == null ? "" : name.trim();
+                store.seen(id, currentChatName);
+            });
+        }
+
+        @JavascriptInterface
+        public void inboxRows(String json) {
+            runOnUiThread(() -> onInboxRows(json));
+        }
+
         @JavascriptInterface
         public void username(String name) {
             runOnUiThread(() -> onUsername(name));
