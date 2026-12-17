@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(0xFF0C1014);
-        bar.addView(barButton(R.drawable.ic_inbox, R.string.nav_inbox, v -> webView.loadUrl(HOME)));
+        bar.addView(barButton(R.drawable.ic_inbox, R.string.nav_inbox, v -> openInbox()));
         feedButton = barButton(R.drawable.ic_feed, R.string.nav_feed, v -> {
             if (feed.allowedNow()) webView.loadUrl(FOLLOWING_FEED);
             else updateFeedButton();
@@ -273,6 +273,15 @@ public class MainActivity extends Activity {
         bar.addView(profile);
         updateFeedButton();
         return bar;
+    }
+
+    /** Go to the inbox the way Instagram's own DM button does (no full reload), if it can. */
+    private void openInbox() {
+        if (currentTab != null) selectTab(null);
+        webView.evaluateJavascript("(function(){var a=document.querySelector('a[href=\"/direct/inbox/\"]');"
+                + "if(a){a.click();return true}return false})()", value -> {
+            if (!"true".equals(value)) webView.loadUrl(HOME);
+        });
     }
 
     private void updateFeedButton() {
@@ -300,17 +309,14 @@ public class MainActivity extends Activity {
             webView.loadUrl("https://www.instagram.com/" + user + "/");
             return;
         }
-        // Look up the logged-in username once from Instagram's own web API.
+        // Find the logged-in username: from the page if it shows it, otherwise
+        // from Instagram's own web endpoints (several, since they change).
         String id = cookie("ds_user_id");
-        if (id == null) {
-            askUsername();
-            return;
-        }
         webView.evaluateJavascript(
-                "fetch('/api/v1/users/" + id.replaceAll("[^0-9]", "") + "/info/',"
-                + "{headers:{'X-IG-App-ID':'936619743392459'},credentials:'include'})"
-                + ".then(function(r){return r.json()})"
-                + ".then(function(j){DMFocus.username(j.user.username)})"
+                "(window.__dmFocusFindUsername ? window.__dmFocusFindUsername("
+                + JSONObject.quote(id == null ? "" : id.replaceAll("[^0-9]", "")) + ")"
+                + " : Promise.resolve(''))"
+                + ".then(function(u){DMFocus.username(u||'')})"
                 + ".catch(function(){DMFocus.username('')});", null);
     }
 

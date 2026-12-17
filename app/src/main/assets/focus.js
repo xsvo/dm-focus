@@ -191,9 +191,26 @@
     try { return !!(window.DMFocus && window.DMFocus.hideNotes()); } catch (e) { return false; }
   }
 
+  function hasThreadRow(root) {
+    var rows = findRowsIn(root);
+    for (var i = 0; i < rows.length; i++) if (isThreadRow(rows[i])) return true;
+    return false;
+  }
+
   function sweepNotes() {
+    // If a hidden block turns out to hold chats (they loaded after we hid
+    // it), show it again and look for the tray afresh.
+    var wrong = document.querySelectorAll('[data-dmfocus-notes]');
+    for (var w = 0; w < wrong.length; w++) {
+      if (hasThreadRow(wrong[w])) {
+        wrong[w].removeAttribute('data-dmfocus-notes');
+        wrong[w].style.display = '';
+      }
+    }
     var hide = hideNotes();
-    var tray = hide ? findNotesTray() : null;
+    // Wait until the chat list has loaded, so the tray's edge is known.
+    var tray = hide && hasThreadRow(document) ? findNotesTray() : null;
+    if (tray && hasThreadRow(tray)) tray = null;
     if (tray && hide && tray.style.display !== 'none') {
       tray.setAttribute('data-dmfocus-notes', '1');
       tray.style.display = 'none';
@@ -209,7 +226,7 @@
 
   function sweepInbox() {
     if (location.pathname.indexOf('/direct/inbox') !== 0) return;
-    if (!document.querySelector('[data-dmfocus-notes]') || !hideNotes()) sweepNotes();
+    sweepNotes();
     var rows = findRows();
     var report = [];
     rows.forEach(function (row) {
@@ -376,6 +393,80 @@
     document.documentElement.classList.toggle('dmfocus-reel', !!reelId(location.pathname));
     document.documentElement.classList.toggle('dmfocus-inbox', location.pathname.indexOf('/direct/inbox') === 0);
   }
+
+  // ------------------------------------------------------------ username
+  window.__dmFocusFindUsername = function (userId) {
+    var VALID = /^[A-Za-z0-9._]{1,30}$/;
+    // 1. Profile-picture links in Instagram's own nav: <a href="/name/"><img alt="name's profile picture">
+    var imgs = document.querySelectorAll('img[alt$="profile picture"]');
+    for (var i = 0; i < imgs.length; i++) {
+      var a = imgs[i].closest('a[href]');
+      var m = a && /^\/([A-Za-z0-9._]{1,30})\/$/.exec(a.getAttribute('href'));
+      var alt = (imgs[i].getAttribute('alt') || '').replace(/['’]s profile picture$/, '');
+      if (m && m[1] === alt && a.closest('nav, [role="navigation"], div[style*="fixed"]')) {
+        return Promise.resolve(m[1]);
+      }
+    }
+    // 2. The viewer's username embedded in the page's startup data.
+    var scripts = document.querySelectorAll('script[type="application/json"]');
+    for (var j = 0; j < scripts.length; j++) {
+      var t = scripts[j].textContent || '';
+      if (userId && t.indexOf(userId) < 0) continue;
+      var mm = /"viewer"\s*:\s*\{[^{}]*?"username"\s*:\s*"([A-Za-z0-9._]{1,30})"/.exec(t);
+      if (mm) return Promise.resolve(mm[1]);
+    }
+    // 3. Instagram's web endpoints.
+    var headers = { 'X-IG-App-ID': '936619743392459', 'X-Requested-With': 'XMLHttpRequest' };
+    function get(url, pick) {
+      return fetch(url, { headers: headers, credentials: 'include' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { var u = pick(j); if (!u || !VALID.test(u)) throw 0; return u; });
+    }
+    return get('/api/v1/accounts/edit/web_form_data/', function (j) { return j.form_data && j.form_data.username; })
+      .catch(function () { return get('/api/v1/accounts/current_user/?edit=true', function (j) { return j.user && j.user.username; }); })
+      .catch(function () {
+        if (!userId) throw 0;
+        return get('/api/v1/users/' + userId + '/info/', function (j) { return j.user && j.user.username; });
+      })
+      .catch(function () { return ''; });
+  };
+
+  // ------------------------------------------------- Instagram's own chrome
+  // The app has its own bottom bar, so hide Instagram's bottom nav and its
+  // "Use the app" banners. Both are fixed to the bottom of the screen.
+  function fixedAncestor(el) {
+    while (el && el !== document.body) {
+      var pos = getComputedStyle(el).position;
+      if (pos === 'fixed' || pos === 'sticky') return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function hideChrome(el) {
+    if (!el || el.getAttribute('data-dmfocus-chrome')) return;
+    el.setAttribute('data-dmfocus-chrome', '1');
+    el.style.setProperty('display', 'none', 'important');
+  }
+
+  function sweepChrome() {
+    var h = window.innerHeight;
+    var links = document.querySelectorAll('a[href="/direct/inbox/"], a[href^="/direct/inbox"]');
+    for (var i = 0; i < links.length; i++) {
+      var f = fixedAncestor(links[i]);
+      if (f && f.getBoundingClientRect().bottom >= h - 4 && f.getBoundingClientRect().height < 140) hideChrome(f);
+    }
+    var leaves = document.querySelectorAll('span, div, a, button');
+    for (var k = 0; k < leaves.length; k++) {
+      var el = leaves[k];
+      if (el.children.length) continue;
+      var t = (el.textContent || '').trim();
+      if (!/^(Use the app|Open app|Open Instagram|Get the app|Use the Instagram app)$/i.test(t)) continue;
+      var bar = fixedAncestor(el);
+      if (bar && bar.getBoundingClientRect().height < 200) hideChrome(bar);
+    }
+  }
+  setInterval(sweepChrome, 1000);
 
   // Used by the app's "New post" button: taps Instagram's own create button.
   window.__dmFocusCreate = function () {
