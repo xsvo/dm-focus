@@ -303,7 +303,7 @@
   window.__dmFocusSetCategories = function (list) {
     folders = list || [];
     foldersSig = '';
-    scheduleSweep();
+    try { renderInbox(); } catch (e) {}
   };
 
   function folderIcon() {
@@ -383,6 +383,10 @@
   }
 
   function sweepInbox() {
+    // Replaced by the DM Focus inbox overlay; Instagram's list is left untouched.
+    var oldBlock = document.getElementById('dmfocus-folders');
+    if (oldBlock) oldBlock.remove();
+    return;
     if (location.pathname.indexOf('/direct/inbox') !== 0) {
       var old = document.getElementById('dmfocus-folders');
       if (old) old.remove();
@@ -442,7 +446,7 @@
   window.__dmFocusSetHidden = function (names) {
     hidden = {};
     (names || []).forEach(function (n) { hidden[n] = true; });
-    sweepInbox();
+    try { renderInbox(); } catch (e) {}
   };
 
   // Remember which inbox row was tapped, so the chat that opens gets its name.
@@ -765,6 +769,488 @@
   }, true);
   document.addEventListener('scroll', closeReactBar, true);
 
+  // ======================================================= DM Focus inbox
+  // Instagram's own chat list reuses rows while you scroll, which made the
+  // sorting flicker. Instead, Instagram's list now runs hidden underneath and
+  // is only read from; what you see is our own list, drawn once, kept in
+  // memory between launches, and only changed when something really changes.
+
+  var INBOX_KEY = 'dmfInbox_v1';
+  var inboxData = {};            // tab -> { rows: {name: row}, scanned: time }
+  try { inboxData = JSON.parse(localStorage.getItem(INBOX_KEY) || '{}') || {}; } catch (e) { inboxData = {}; }
+  var inboxTab = 'Primary';
+  var searchMode = false;
+  var scanning = false;
+  var lastRenderSig = '';
+  var notesData = [];
+
+  function onInbox() { return location.pathname.indexOf('/direct/inbox') === 0; }
+
+  function tabData() {
+    if (!inboxData[inboxTab]) inboxData[inboxTab] = { rows: {}, scanned: 0 };
+    return inboxData[inboxTab];
+  }
+
+  var saveTimer = null;
+  function saveInbox() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      try { localStorage.setItem(INBOX_KEY, JSON.stringify(inboxData)); } catch (e) {}
+    }, 500);
+  }
+
+  function esc(t) {
+    var d = document.createElement('span');
+    d.textContent = t == null ? '' : String(t);
+    return d.innerHTML;
+  }
+
+  function igScroller(row) {
+    var el = row && row.parentElement;
+    while (el && el !== document.body) {
+      var oy = getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 4) return el;
+      el = el.parentElement;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function scrollTopOf(sc) {
+    return sc === document.scrollingElement || sc === document.documentElement ? window.scrollY : sc.scrollTop;
+  }
+
+  function igThreadRows() {
+    return findRows().filter(function (r) { return !r.closest('#dmf-inbox') && isThreadRow(r); });
+  }
+
+  function currentIgTab() {
+    var tabs = document.querySelectorAll('[role="tab"]');
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].getAttribute('aria-selected') === 'true') {
+        var t = (tabs[i].innerText || '').trim().split('\n')[0];
+        if (t) return t;
+      }
+    }
+    return inboxTab;
+  }
+
+  function igTabEl(name) {
+    var tabs = document.querySelectorAll('[role="tab"], [role="button"], a, div, span');
+    for (var i = 0; i < tabs.length; i++) {
+      var el = tabs[i];
+      if (el.closest('#dmf-inbox')) continue;
+      if ((el.innerText || '').trim() === name && el.getBoundingClientRect().width < window.innerWidth * 0.6) {
+        return el.closest('[role="tab"], [role="button"], a') || el;
+      }
+    }
+    return null;
+  }
+
+  /** Read whatever chat rows Instagram currently has on its page. */
+  function scrapeInbox(seen) {
+    if (!onInbox()) return false;
+    inboxTab = currentIgTab();
+    var rows = igThreadRows();
+    if (!rows.length) return false;
+    var sc = igScroller(rows[0]);
+    var base = scrollTopOf(sc);
+    var data = tabData();
+    var changed = false;
+    rows.forEach(function (row) {
+      var l = lines(row);
+      var name = l[0];
+      if (!name) return;
+      var rest = l.slice(1).join(' ');
+      var m = /^(.*?)\s*·\s*([^·]+)$/.exec(rest);
+      var preview = m ? m[1] : rest;
+      var time = m ? m[2].trim() : '';
+      var imgs = [];
+      var all = row.querySelectorAll('img');
+      for (var i = 0; i < all.length && imgs.length < 2; i++) {
+        var w = all[i].getBoundingClientRect().width;
+        if (all[i].src && (w === 0 || w > 18)) imgs.push(all[i].src);
+      }
+      var y = Math.round(row.getBoundingClientRect().top + base);
+      var entry = {
+        name: name, preview: preview, time: time, imgs: imgs,
+        unread: isUnread(row, l), id: rowThreadId(row) || (data.rows[name] && data.rows[name].id) || '',
+        y: y
+      };
+      var old = data.rows[name];
+      if (!old || old.preview !== entry.preview || old.time !== entry.time || old.unread !== entry.unread ||
+          old.y !== entry.y || (old.imgs || []).join() !== imgs.join() || old.id !== entry.id) {
+        changed = true;
+      }
+      data.rows[name] = entry;
+      if (seen) seen[name] = true;
+    });
+    scrapeNotes(rows[0]);
+    if (changed) saveInbox();
+    return changed;
+  }
+
+  function scrapeNotes(firstRow) {
+    var top = firstRow.getBoundingClientRect().top;
+    var notes = [];
+    findRows().forEach(function (r) {
+      if (r.closest('#dmf-inbox') || isThreadRow(r)) return;
+      if (r.getBoundingClientRect().top >= top) return;
+      var l = lines(r);
+      var img = r.querySelector('img');
+      notes.push({ bubble: l.length > 1 ? l[0] : '', label: l[l.length - 1], img: img ? img.src : '' });
+    });
+    if (notes.length) notesData = notes;
+  }
+
+  /** Scroll Instagram's hidden list from top to bottom once to load every chat. */
+  function fullScan() {
+    if (scanning || !onInbox()) return;
+    var rows = igThreadRows();
+    if (!rows.length) return;
+    scanning = true;
+    var sc = igScroller(rows[0]);
+    var isDoc = sc === document.scrollingElement || sc === document.documentElement;
+    function setTop(v) { if (isDoc) window.scrollTo(0, v); else sc.scrollTop = v; }
+    var seen = {}, steps = 0, still = 0, lastTop = -1, startTab = inboxTab;
+    setTop(0);
+    function step() {
+      if (!onInbox() || currentIgTab() !== startTab) { scanning = false; return; }
+      scrapeInbox(seen);
+      var t = scrollTopOf(sc);
+      var h = isDoc ? window.innerHeight : sc.clientHeight;
+      if (t === lastTop) still++; else still = 0;
+      lastTop = t;
+      if (still >= 3 || steps++ > 80 || Object.keys(seen).length > 300) {
+        // Done: forget chats that no longer exist, then back to the top.
+        var data = tabData();
+        if (still >= 3) {
+          Object.keys(data.rows).forEach(function (n) { if (!seen[n]) delete data.rows[n]; });
+        }
+        data.scanned = Date.now();
+        saveInbox();
+        setTop(0);
+        scanning = false;
+        renderInbox();
+        return;
+      }
+      setTop(t + h * 0.85);
+      renderInbox();
+      setTimeout(step, 350);
+    }
+    setTimeout(step, 300);
+  }
+
+  function sortedRows() {
+    var data = tabData();
+    return Object.keys(data.rows).map(function (n) { return data.rows[n]; })
+      .sort(function (a, b) { return a.y - b.y; });
+  }
+
+  function reportUnread() {
+    var report = sortedRows().map(function (r) { return { name: r.name, unread: !!r.unread }; });
+    var sig = JSON.stringify(report);
+    if (sig !== lastRowsSig) {
+      lastRowsSig = sig;
+      bridge(function (b) { b.inboxRows(sig); });
+    }
+  }
+
+  // ------------------------------------------------------------ drawing
+  var AV = 'width:56px;height:56px;border-radius:50%;object-fit:cover;background:#262C33;flex:none;';
+
+  function avatarHtml(r) {
+    var imgs = r.imgs || [];
+    if (imgs.length >= 2) {
+      return '<div style="position:relative;width:56px;height:56px;flex:none">' +
+        '<img src="' + esc(imgs[0]) + '" style="position:absolute;left:0;top:0;width:40px;height:40px;border-radius:50%;object-fit:cover">' +
+        '<img src="' + esc(imgs[1]) + '" style="position:absolute;right:0;bottom:0;width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid #0C1014">' +
+        '</div>';
+    }
+    return imgs.length ? '<img src="' + esc(imgs[0]) + '" style="' + AV + '">' : '<div style="' + AV + '"></div>';
+  }
+
+  function rowHtml(r) {
+    var w = r.unread ? 700 : 400;
+    return '<div class="dmf-row" data-name="' + esc(r.name) + '" style="display:flex;align-items:center;gap:14px;padding:9px 16px;">' +
+      avatarHtml(r) +
+      '<div style="flex:1;min-width:0">' +
+      '<div style="font-weight:' + w + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(r.name) + '</div>' +
+      '<div style="color:' + (r.unread ? '#F2F5F8' : '#A8B3BD') + ';font-weight:' + w + ';font-size:14px;margin-top:2px;display:flex;gap:4px">' +
+      '<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(r.preview) + '</span>' +
+      (r.time ? '<span style="flex:none">· ' + esc(r.time) + '</span>' : '') + '</div></div>' +
+      (r.unread ? '<div style="width:9px;height:9px;border-radius:50%;background:#3797F0;flex:none"></div>' : '') +
+      '</div>';
+  }
+
+  function folderHtml(f) {
+    return '<div class="dmf-folder" data-name="' + esc(f.name) + '" style="display:flex;align-items:center;gap:14px;padding:9px 16px;">' +
+      '<div style="' + AV + 'display:flex;align-items:center;justify-content:center">' + folderIcon() + '</div>' +
+      '<div style="flex:1;min-width:0"><div style="font-weight:' + (f.unread ? 700 : 400) + '">' + esc(f.name) + '</div>' +
+      '<div style="color:#A8B3BD;font-size:14px;margin-top:2px">' + f.count + (f.count === 1 ? ' chat' : ' chats') +
+      (f.unread ? ' · <b style="color:#F2F5F8">' + f.unread + ' new</b>' : '') + '</div></div>' +
+      (f.unread ? '<div style="width:9px;height:9px;border-radius:50%;background:#3797F0;flex:none"></div>' : '') +
+      '</div>';
+  }
+
+  function notesHtml() {
+    if (hideNotes() || !notesData.length) return '';
+    return '<div style="display:flex;gap:14px;overflow-x:auto;padding:12px 16px 4px">' +
+      notesData.map(function (n, i) {
+        return '<div class="dmf-note" data-i="' + i + '" style="flex:none;width:84px;text-align:center">' +
+          '<div style="background:#262C33;border-radius:14px;padding:6px 8px;font-size:12px;min-height:16px;' +
+          'white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(n.bubble || '\u2026') + '</div>' +
+          (n.img ? '<img src="' + esc(n.img) + '" style="width:64px;height:64px;border-radius:50%;object-fit:cover;margin-top:4px">' : '') +
+          '<div style="font-size:12px;color:#A8B3BD;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(n.label) + '</div></div>';
+      }).join('') + '</div>';
+  }
+
+  function ensureOverlay() {
+    var o = document.getElementById('dmf-inbox');
+    if (o || !document.body) return o;
+    o = document.createElement('div');
+    o.id = 'dmf-inbox';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#0C1014;color:#F2F5F8;' +
+      'display:flex;flex-direction:column;font:16px -apple-system,Roboto,"Segoe UI",sans-serif;' +
+      '-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;';
+    var gear = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="1.8" stroke-linecap="round">' +
+      '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>';
+    var pen = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="1.8" stroke-linejoin="round">' +
+      '<path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>';
+    var btn = 'width:44px;height:44px;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:center;';
+    o.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px">' +
+      '<button id="dmf-gear" style="' + btn + '">' + gear + '</button>' +
+      '<div id="dmf-user" style="font-weight:700;font-size:20px"></div>' +
+      '<button id="dmf-compose" style="' + btn + '">' + pen + '</button></div>' +
+      '<div id="dmf-tabs" style="display:flex;border-bottom:1px solid #262C33"></div>' +
+      '<div id="dmf-search" style="margin:12px 16px 4px;padding:10px 14px;border-radius:12px;background:#262C33;color:#A8B3BD">Search</div>' +
+      '<div id="dmf-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:16px"></div>';
+    document.body.appendChild(o);
+
+    o.querySelector('#dmf-gear').addEventListener('click', function () { bridge(function (b) { b.openSettings(); }); });
+    o.querySelector('#dmf-compose').addEventListener('click', function () {
+      var c = document.querySelector('svg[aria-label="New message"], svg[aria-label="Compose"], svg[aria-label="New Message"]');
+      if (c) (c.closest('a, button, [role="button"]') || c).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    o.querySelector('#dmf-user').addEventListener('click', function () {
+      var u = usernameFromHeader();
+      if (!u) return;
+      var leaves = document.querySelectorAll('span, div, h1, h2');
+      for (var i = 0; i < leaves.length; i++) {
+        if (!leaves[i].children.length && (leaves[i].textContent || '').trim() === u && !leaves[i].closest('#dmf-inbox')) {
+          (leaves[i].closest('button, [role="button"], a') || leaves[i]).click();
+          return;
+        }
+      }
+    });
+    o.querySelector('#dmf-search').addEventListener('click', function () {
+      searchMode = true;
+      updateOverlayVisibility();
+      var input = document.querySelector('input[placeholder*="Search"], input[type="search"], input[aria-label*="Search"]');
+      if (input) { input.focus(); input.click(); }
+    });
+    wireListGestures(o.querySelector('#dmf-list'));
+    return o;
+  }
+
+  function renderTabs(o) {
+    var tabs = ['Primary', 'General', 'Requests'];
+    var el = o.querySelector('#dmf-tabs');
+    var sig = inboxTab;
+    if (el.getAttribute('data-sig') === sig) return;
+    el.setAttribute('data-sig', sig);
+    el.innerHTML = tabs.map(function (t) {
+      var on = t === inboxTab;
+      return '<div class="dmf-tab" data-tab="' + t + '" style="flex:1;text-align:center;padding:12px 0;font-weight:600;' +
+        'color:' + (on ? '#F2F5F8' : '#A8B3BD') + ';border-bottom:2px solid ' + (on ? '#F2F5F8' : 'transparent') + '">' + t + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(el.querySelectorAll('.dmf-tab'), function (t) {
+      t.addEventListener('click', function () {
+        var name = t.getAttribute('data-tab');
+        var ig = igTabEl(name);
+        inboxTab = name;
+        renderInbox();
+        if (ig) ig.click();
+        setTimeout(function () { scrapeInbox(); renderInbox(); fullScan(); }, 900);
+      });
+    });
+  }
+
+  function renderInbox() {
+    if (!onInbox()) return;
+    var o = ensureOverlay();
+    if (!o) return;
+    var u = usernameFromHeader() || rememberedUser;
+    var userEl = o.querySelector('#dmf-user');
+    if (u && userEl.textContent !== u + ' \u2304') userEl.textContent = u + ' \u2304';
+    renderTabs(o);
+
+    var rows = sortedRows();
+    var unread = [], read = [];
+    rows.forEach(function (r) {
+      if (r.unread) unread.push(r);
+      else if (!hidden[r.name]) read.push(r);
+    });
+    var sig = JSON.stringify([inboxTab, rows, folders, notesData, hideNotes()]);
+    if (sig === lastRenderSig) return;
+    lastRenderSig = sig;
+    var list = o.querySelector('#dmf-list');
+    var keep = list.scrollTop;
+    var html = notesHtml() + unread.map(rowHtml).join('');
+    if (inboxTab === 'Primary') {
+      html += folders.map(folderHtml).join('') +
+        '<div class="dmf-newcat" style="display:flex;align-items:center;gap:14px;padding:9px 16px;color:#A8B3BD">' +
+        '<div style="' + AV + 'display:flex;align-items:center;justify-content:center;font-size:26px">+</div>New category</div>';
+    }
+    html += read.map(rowHtml).join('');
+    if (!rows.length) {
+      html += '<div style="padding:40px 24px;text-align:center;color:#A8B3BD">Loading your chats\u2026</div>';
+    }
+    list.innerHTML = html;
+    list.scrollTop = keep;
+    reportUnread();
+  }
+
+  function updateOverlayVisibility() {
+    var o = document.getElementById('dmf-inbox');
+    var dialog = false;
+    var ds = document.querySelectorAll('[role="dialog"]');
+    for (var i = 0; i < ds.length; i++) {
+      if (ds[i].closest('#dmf-inbox')) continue;
+      var dr = ds[i].getBoundingClientRect();
+      if (dr.width > 50 && dr.height > 50 && getComputedStyle(ds[i]).visibility !== 'hidden') { dialog = true; break; }
+    }
+    var show = onInbox() && !searchMode && !dialog;
+    if (!o) { if (show) renderInbox(); return; }
+    o.style.display = show ? 'flex' : 'none';
+  }
+
+  window.__dmfInboxHome = function () {
+    searchMode = false;
+    updateOverlayVisibility();
+  };
+
+  // ---------------------------------------------------------- opening rows
+  function findIgRowByName(name) {
+    var rows = igThreadRows();
+    for (var i = 0; i < rows.length; i++) if (lines(rows[i])[0] === name) return rows[i];
+    return null;
+  }
+
+  function openRow(name) {
+    var r = tabData().rows[name];
+    try { sessionStorage.setItem('dmfLastRow', JSON.stringify({ name: name, t: Date.now() })); } catch (e) {}
+    var ig = findIgRowByName(name);
+    if (ig) { ig.click(); return; }
+    if (r && r.id) { location.assign('/direct/t/' + r.id + '/'); return; }
+    // Scroll Instagram's hidden list to where the chat was, then tap it.
+    var any = igThreadRows()[0];
+    if (any && r) {
+      var sc = igScroller(any);
+      if (sc === document.scrollingElement || sc === document.documentElement) window.scrollTo(0, Math.max(0, r.y - 200));
+      else sc.scrollTop = Math.max(0, r.y - 200);
+      setTimeout(function () {
+        var again = findIgRowByName(name);
+        if (again) again.click();
+      }, 500);
+    }
+  }
+
+  function wireListGestures(list) {
+    var timer = null, start = null, held = false;
+    list.addEventListener('touchstart', function (e) {
+      held = false;
+      var row = e.target.closest('.dmf-row');
+      if (!row) return;
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        timer = null;
+        held = true;
+        var name = row.getAttribute('data-name');
+        var r = tabData().rows[name];
+        try { navigator.vibrate && navigator.vibrate(15); } catch (err) {}
+        bridge(function (b) { b.rowLongPress(r && r.id || '', name); });
+      }, 500);
+    }, { passive: true });
+    list.addEventListener('touchmove', function (e) {
+      if (!timer || !start) return;
+      var t = e.touches[0];
+      if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) { clearTimeout(timer); timer = null; }
+    }, { passive: true });
+    ['touchend', 'touchcancel'].forEach(function (ev) {
+      list.addEventListener(ev, function () { clearTimeout(timer); timer = null; }, { passive: true });
+    });
+    list.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    list.addEventListener('click', function (e) {
+      if (held) { held = false; return; }
+      var row = e.target.closest('.dmf-row');
+      if (row) { openRow(row.getAttribute('data-name')); return; }
+      var f = e.target.closest('.dmf-folder');
+      if (f) { bridge(function (b) { b.openCategory(f.getAttribute('data-name')); }); return; }
+      if (e.target.closest('.dmf-newcat')) { bridge(function (b) { b.newCategory(); }); return; }
+      var n = e.target.closest('.dmf-note');
+      if (n) {
+        var note = notesData[+n.getAttribute('data-i')];
+        var rows = findRows();
+        for (var i = 0; i < rows.length; i++) {
+          var l = lines(rows[i]);
+          if (!isThreadRow(rows[i]) && l[l.length - 1] === note.label) { rows[i].click(); break; }
+        }
+      }
+    });
+    // Hold a folder to manage it.
+    var ftimer = null;
+    list.addEventListener('touchstart', function (e) {
+      var f = e.target.closest('.dmf-folder');
+      if (!f) return;
+      ftimer = setTimeout(function () {
+        held = true;
+        bridge(function (b) { b.manageCategory(f.getAttribute('data-name')); });
+      }, 550);
+    }, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(function (ev) {
+      list.addEventListener(ev, function () { clearTimeout(ftimer); }, { passive: true });
+    });
+  }
+
+  // ------------------------------------------------------------- driving
+  var lastInbox = false;
+  var scrapeQueued = false;
+  function inboxTick() {
+    var now = onInbox();
+    if (now && !lastInbox) {
+      searchMode = false;
+      // Arrived at the inbox: draw from memory straight away, then refresh.
+      renderInbox();
+      setTimeout(fullScan, 800);
+    }
+    lastInbox = now;
+    if (!now) { updateOverlayVisibility(); return; }
+    if (!scanning && scrapeInbox()) renderInbox();
+    else renderInbox();
+    updateOverlayVisibility();
+  }
+  function queueInboxTick() {
+    if (scrapeQueued) return;
+    scrapeQueued = true;
+    setTimeout(function () { scrapeQueued = false; try { inboxTick(); } catch (e) {} }, 250);
+  }
+  setInterval(function () { try { inboxTick(); } catch (e) {} }, 1000);
+  (function watch() {
+    if (!document.body) { setTimeout(watch, 50); return; }
+    new MutationObserver(function (muts) {
+      if (!onInbox()) return;
+      for (var i = 0; i < muts.length; i++) {
+        var t = muts[i].target;
+        if (t.nodeType === 3) t = t.parentElement;
+        if (t && t.closest && t.closest('#dmf-inbox')) continue;
+        queueInboxTick();
+        return;
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  })();
+
   setInterval(sweepInbox, 800);
   setTimeout(reportPath, 0);
 
@@ -1072,7 +1558,7 @@
     }
     gear.style.top = top + 'px';
   }
-  setInterval(placeGear, 500);
+  // (settings gear now lives in the DM Focus inbox header)
 
   // Tapping a story button tells the app to open its story editor for the
   // photo you pick next.

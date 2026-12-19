@@ -284,6 +284,7 @@ public class MainActivity extends Activity {
     /** Go to the inbox the way Instagram's own DM button does (no full reload), if it can. */
     private void openInbox() {
         if (currentTab != null) selectTab(null);
+        webView.evaluateJavascript("window.__dmfInboxHome && window.__dmfInboxHome()", null);
         webView.evaluateJavascript("(function(){var a=document.querySelector('a[href=\"/direct/inbox/\"]');"
                 + "if(a){a.click();return true}return false})()", value -> {
             if (!"true".equals(value)) webView.loadUrl(HOME);
