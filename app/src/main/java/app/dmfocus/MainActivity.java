@@ -956,6 +956,26 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Chat ids read from Instagram's inbox data: [{id, name}]. */
+        @JavascriptInterface
+        public void chatIds(String json) {
+            runOnUiThread(() -> {
+                boolean changed = false;
+                try {
+                    JSONArray arr = new JSONArray(json);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        if (store.adoptId(o.optString("id"), o.optString("name").trim())) changed = true;
+                    }
+                } catch (JSONException ignored) {
+                }
+                if (changed) {
+                    pushHidden();
+                    pushCategories();
+                }
+            });
+        }
+
         /** A sorted chat showed up under a new name (matched by its id). */
         @JavascriptInterface
         public void chatRenamed(String id, String name, String oldName) {

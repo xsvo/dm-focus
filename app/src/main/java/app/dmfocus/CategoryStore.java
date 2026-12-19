@@ -112,6 +112,17 @@ class CategoryStore {
         save();
     }
 
+    /** Give a chat sorted by name its real id; does nothing for chats we don't hold. */
+    boolean adoptId(String id, String name) {
+        if (id == null || name == null || name.isEmpty() || chat(id) != null) return false;
+        Chat byName = chat("name:" + name);
+        if (byName == null) return false;
+        chats.remove(byName);
+        chats.add(new Chat(id, name, byName.category));
+        save();
+        return true;
+    }
+
     void assign(String id, String name, String category) {
         Chat c = chat(id);
         if (c == null) {

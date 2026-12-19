@@ -304,6 +304,7 @@
   window.__dmFocusSetCategories = function (list) {
     folders = list || [];
     foldersSig = '';
+    if (needIds() && onInbox()) setTimeout(function () { fetchThreadIds(true); }, 500);
     try { renderInbox(); } catch (e) {}
   };
 
@@ -1175,6 +1176,70 @@
     if (changed) saveInbox();
   }
 
+  // Ask Instagram's own inbox data (the same request its web page makes) for
+  // every chat's permanent id, so a chat in a folder opens straight away by
+  // its link instead of scrolling the hidden list down to find it.
+  var idFetchAt = 0, idFetching = false;
+  function csrf() {
+    var m = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
+    return m ? m[1] : '';
+  }
+  function needIds() {
+    return folders.some(function (f) { return (f.chats || []).some(function (c) { return !c.id; }); });
+  }
+  function fetchThreadIds(force) {
+    if (idFetching || !window.fetch) return;
+    var since = Date.now() - idFetchAt;
+    if (since < 30000 || (!force && since < 10 * 60 * 1000)) return;
+    idFetching = true;
+    idFetchAt = Date.now();
+    var learned = [];
+    var folderNames = {};
+    folders.forEach(function (f) { (f.chats || []).forEach(function (c) { if (!c.id) folderNames[c.name] = true; }); });
+    function page(folder, cursor, n, done) {
+      var url = '/api/v1/direct_v2/inbox/?persistentBadging=true&limit=20&thread_message_limit=1' +
+        (folder !== null ? '&folder=' + folder : '') + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      fetch(url, { credentials: 'include', headers: {
+        'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (j) {
+          var inbox = j && j.inbox;
+          if (!inbox) { done(); return; }
+          (inbox.threads || []).forEach(function (t) {
+            var id = t.thread_id, title = (t.thread_title || '').trim();
+            if (!id || !title) return;
+            learned.push({ id: id, name: title });
+            delete folderNames[title];
+            if (!cardFor(id, title)) {
+              var u = (t.users || [])[0] || {};
+              var it = (t.items || [])[0] || {};
+              rememberCard({ name: title, id: id, preview: it.text || '', time: '', unread: false,
+                imgs: u.profile_pic_url ? [u.profile_pic_url] : [] });
+            }
+          });
+          if (inbox.has_older && inbox.oldest_cursor && n < 10 && Object.keys(folderNames).length) {
+            setTimeout(function () { page(folder, inbox.oldest_cursor, n + 1, done); }, 400);
+          } else done();
+        })
+        .catch(function () { done(); });
+    }
+    page(0, null, 0, function () {
+      page(1, null, 0, function () {
+        idFetching = false;
+        if (!learned.length) return;
+        learned.forEach(function (x) {
+          Object.keys(inboxData).forEach(function (tab) {
+            var r = (inboxData[tab].rows || {})[x.name];
+            if (r && !r.id) r.id = x.id;
+          });
+        });
+        saveInbox();
+        var json = JSON.stringify(learned);
+        bridge(function (b) { if (b.chatIds) b.chatIds(json); });
+      });
+    });
+  }
+
   /** Which folder a row belongs to: by chat id first, display name as a fallback. */
   function folderOf(r) {
     for (var i = 0; i < folders.length; i++) {
@@ -1345,7 +1410,12 @@
     if (scanning) scanAbort = true;
     var ig = findIgRowByName(name);
     if (ig) { ig.click(); return; }
-    if (r && r.id) { location.assign('/direct/t/' + r.id + '/'); return; }
+    var id = (r && r.id) || '';
+    if (!id) {
+      folders.forEach(function (f) { (f.chats || []).forEach(function (c) { if (c.name === name && c.id) id = c.id; }); });
+    }
+    if (!id) { var cd = cardFor('', name); if (cd && cd.id) id = cd.id; }
+    if (id) { location.assign('/direct/t/' + id + '/'); return; }
     // Scroll Instagram's hidden list to where the chat was, then keep
     // looking for it (searching around that spot) until it appears.
     var any = igThreadRows()[0];
@@ -1473,6 +1543,7 @@
       // Arrived at the inbox: draw from memory straight away, then refresh.
       renderInbox();
       setTimeout(fullScan, 800);
+      setTimeout(function () { fetchThreadIds(needIds()); }, 300);
     }
     lastInbox = now;
     if (!now) { updateOverlayVisibility(); return; }
