@@ -559,6 +559,8 @@
   var pressTimer = null, pressStart = null, swallowClick = false;
   document.addEventListener('touchstart', function (e) {
     if (location.pathname.indexOf('/direct/inbox') !== 0 || e.touches.length !== 1) return;
+    // Our own inbox handles its rows itself; only Instagram's list is handled here.
+    if (e.target.closest && e.target.closest('#dmf-inbox')) return;
     var row = rowAt(e.target);
     if (!row || !isThreadRow(row)) {
       // Some rows (e.g. with the green "online" dot) don't contain the touched
