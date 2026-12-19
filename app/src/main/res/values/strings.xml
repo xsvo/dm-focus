@@ -67,4 +67,6 @@
     <string name="story_shadow">Soft shadow</string>
     <string name="story_backing">Backing box (makes text stand out)</string>
     <string name="story_box_solid">See-through ↔ solid</string>
+    <string name="repost_failed">Couldn\'t copy that post. Scroll so the whole picture shows, then try again.</string>
+    <string name="repost_posting">Adding to your story…</string>
 </resources>

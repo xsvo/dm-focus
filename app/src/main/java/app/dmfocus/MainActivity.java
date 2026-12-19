@@ -9,6 +9,13 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -69,6 +76,10 @@ public class MainActivity extends Activity {
     private static final int STORY_EDIT_REQUEST = 1003;
     /** When the story button was last tapped; the next file picker opens the story editor. */
     private long storyRequestedAt;
+    private static final int REPOST_EDIT_REQUEST = 1004;
+    /** A finished repost waiting for Instagram's story upload to ask for a file. */
+    private Uri pendingStory;
+    private long pendingStoryAt;
 
     // Paths that are feeds. Everything else on instagram.com is allowed.
     private static final Pattern BLOCKED_PATH = Pattern.compile(
@@ -866,6 +877,15 @@ public class MainActivity extends Activity {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                          FileChooserParams params) {
+            if (pendingStory != null && System.currentTimeMillis() - pendingStoryAt < 90000) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = null;
+                Uri u = pendingStory;
+                pendingStory = null;
+                storyRequestedAt = 0;
+                callback.onReceiveValue(new Uri[]{u});
+                return true;
+            }
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
             if (System.currentTimeMillis() - storyRequestedAt < 20000) {
@@ -892,8 +912,61 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Share a post to your story: copy what's on screen inside the post's
+     * picture (works for videos too), open it in the story editor, then hand
+     * the finished story to Instagram's story upload.
+     */
+    private void captureForRepost(float left, float top, float width, float height, String author) {
+        float d = getResources().getDisplayMetrics().density;
+        int[] loc = new int[2];
+        webView.getLocationInWindow(loc);
+        Rect r = new Rect(Math.round(loc[0] + left * d), Math.round(loc[1] + top * d),
+                Math.round(loc[0] + (left + width) * d), Math.round(loc[1] + (top + height) * d));
+        View decor = getWindow().getDecorView();
+        if (!r.intersect(loc[0], loc[1], loc[0] + webView.getWidth(), loc[1] + webView.getHeight())
+                || r.width() < 20 || r.height() < 20 || decor.getWidth() == 0) {
+            Toast.makeText(this, R.string.repost_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Bitmap bmp = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ARGB_8888);
+        PixelCopy.request(getWindow(), r, bmp, result -> {
+            if (result != PixelCopy.SUCCESS) {
+                Toast.makeText(this, R.string.repost_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                File dir = new File(getCacheDir(), "story");
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("no cache dir");
+                File f = new File(dir, "repost-" + System.currentTimeMillis() + ".jpg");
+                try (FileOutputStream fo = new FileOutputStream(f)) {
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 95, fo);
+                }
+                startActivityForResult(new Intent(this, StoryEditorActivity.class)
+                        .setData(StoryFileProvider.uriFor(f))
+                        .putExtra(StoryEditorActivity.EXTRA_REPOST, true)
+                        .putExtra(StoryEditorActivity.EXTRA_CREDIT, author == null ? "" : author),
+                        REPOST_EDIT_REQUEST);
+            } catch (IOException e) {
+                Toast.makeText(this, R.string.repost_failed, Toast.LENGTH_LONG).show();
+            }
+        }, new Handler(Looper.getMainLooper()));
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REPOST_EDIT_REQUEST) {
+            Uri out = resultCode == RESULT_OK && data != null
+                    && !data.getBooleanExtra(StoryEditorActivity.EXTRA_SKIPPED, false) ? data.getData() : null;
+            if (out != null) {
+                pendingStory = out;
+                pendingStoryAt = System.currentTimeMillis();
+                Toast.makeText(this, R.string.repost_posting, Toast.LENGTH_SHORT).show();
+                if (currentTab != null) selectTab(null);
+                webView.loadUrl(CREATE_URL + "&dmf_autostory=1");
+            }
+            return;
+        }
         if (requestCode == STORY_PICK_REQUEST && fileCallback != null) {
             Uri picked = resultCode == RESULT_OK && data != null ? data.getData() : null;
             if (picked == null) {
@@ -1010,6 +1083,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openSettings() {
             runOnUiThread(MainActivity.this::openFeedSettings);
+        }
+
+        @JavascriptInterface
+        public void repostToStory(float left, float top, float width, float height, String author) {
+            runOnUiThread(() -> captureForRepost(left, top, width, height, author));
         }
 
         @JavascriptInterface

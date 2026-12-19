@@ -110,6 +110,12 @@ class StoryCanvas extends View {
         invalidate();
     }
 
+    /** Shrink the background photo (used for reposts, so it sits like a card). */
+    void shrinkPhoto(float k) {
+        photoT.scale *= k;
+        invalidate();
+    }
+
     /** Fit (page units) -> view pixels. */
     private float viewScale() {
         return Math.min(getWidth() / (float) W, getHeight() / (float) H);

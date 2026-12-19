@@ -1888,8 +1888,115 @@
     btns[1].style.opacity = createTargets.post ? '1' : '0.4';
     var st = document.getElementById('dmfocus-create-status');
     if (st) st.textContent = (createTargets.story && createTargets.post) ? '' : 'Loading\u2026';
+    // A repost from the share menu: open the story upload by itself.
+    if (/(^|[?&])dmf_autostory=1/.test(location.search) && createTargets.story && !autoStoryDone) {
+      autoStoryDone = true;
+      tapStory();
+    }
   }
+  var autoStoryDone = false;
   setInterval(sweepCreate, 500);
+
+  // ------------------------------------------------- repost to your story
+  // Instagram's mobile site has no "Add to story" in its share menu. When
+  // the share menu is open we show our own button; it closes the menu, and
+  // the app copies the post's picture into the story editor.
+  var shareContext = null;
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || !t.closest || t.closest('#dmf-repost')) return;
+    var btn = t.closest('[role="button"], button, a, svg');
+    if (!btn) return;
+    var svg = btn.matches('svg[aria-label]') ? btn : btn.querySelector('svg[aria-label]');
+    var lab = (svg && svg.getAttribute('aria-label')) || btn.getAttribute('aria-label') || '';
+    if (/^(Share|Share Post|Send post|Direct)$/i.test(lab.trim())) shareContext = btn;
+  }, true);
+
+  function biggestMedia(root) {
+    var vw = window.innerWidth, vh = window.innerHeight, best = null, bestA = 0;
+    var els = (root || document).querySelectorAll('video, img');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.closest('#dmf-inbox, [role="dialog"]')) continue;
+      var r = el.getBoundingClientRect();
+      var w = Math.min(r.right, vw) - Math.max(r.left, 0);
+      var h = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+      if (w < 120 || h < 120) continue;
+      if (w * h > bestA) { bestA = w * h; best = el; }
+    }
+    return best;
+  }
+
+  function postAuthor(around) {
+    var m = /^\/stories\/([^\/]+)/.exec(location.pathname);
+    if (m) return m[1];
+    var scope = around;
+    for (var n = 0; scope && n < 12; n++, scope = scope.parentElement) {
+      var links = scope.querySelectorAll('a[href]');
+      for (var i = 0; i < links.length; i++) {
+        var u = /^\/([A-Za-z0-9._]{1,30})\/$/.exec(links[i].getAttribute('href') || '');
+        if (u && (links[i].textContent || '').trim() === u[1]) return u[1];
+      }
+    }
+    return '';
+  }
+
+  function shareDialog() {
+    var ds = document.querySelectorAll('[role="dialog"]');
+    for (var i = 0; i < ds.length; i++) {
+      var leaves = ds[i].querySelectorAll('span, div, h1, h2');
+      for (var j = 0; j < leaves.length; j++) {
+        if (leaves[j].children.length) continue;
+        if (/^(Copy link|Share to\.?\.?\.?|Share)$/i.test((leaves[j].textContent || '').trim())) return ds[i];
+      }
+    }
+    return null;
+  }
+
+  function closeDialog(d) {
+    var close = d.querySelector('svg[aria-label="Close"]');
+    if (close) { (close.closest('[role="button"], button') || close).click(); return; }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+  }
+
+  function startRepost() {
+    var d = shareDialog();
+    var ctx = shareContext;
+    if (d) closeDialog(d);
+    setTimeout(function () {
+      // Look near the share button first (feed-style pages), then the page.
+      var media = null, scope = ctx;
+      for (var n = 0; scope && n < 15 && !media; n++, scope = scope.parentElement) media = biggestMedia(scope);
+      if (!media) media = biggestMedia(document);
+      if (!media) { bridge(function (b) { b.repostToStory(0, 0, 0, 0, ''); }); return; }
+      var r = media.getBoundingClientRect();
+      var vw = window.innerWidth, vh = window.innerHeight;
+      var left = Math.max(r.left, 0), top = Math.max(r.top, 0);
+      var w = Math.min(r.right, vw) - left, h = Math.min(r.bottom, vh) - top;
+      var author = postAuthor(media);
+      bridge(function (b) { b.repostToStory(left, top, w, h, author); });
+    }, 600);
+  }
+
+  function sweepRepost() {
+    var d = shareDialog();
+    var btn = document.getElementById('dmf-repost');
+    if (!d) { if (btn) btn.remove(); return; }
+    if (btn || !document.body) return;
+    btn = document.createElement('button');
+    btn.id = 'dmf-repost';
+    btn.textContent = 'Add to your story';
+    btn.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;' +
+      'padding:12px 22px;border:0;border-radius:22px;background:#0095F6;color:#fff;' +
+      'font:600 16px -apple-system,Roboto,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.4)';
+    btn.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      btn.remove();
+      startRepost();
+    });
+    document.body.appendChild(btn);
+  }
+  setInterval(function () { try { sweepRepost(); } catch (e) {} }, 400);
 
   // Settings gear in the inbox header, mirroring the new-message button.
   function placeGear() {

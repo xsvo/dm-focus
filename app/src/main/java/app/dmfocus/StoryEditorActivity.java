@@ -35,6 +35,10 @@ import java.io.InputStream;
 public class StoryEditorActivity extends Activity {
 
     static final String EXTRA_SKIPPED = "skipped";
+    /** Set when the photo is a post being shared to your story. */
+    static final String EXTRA_REPOST = "repost";
+    /** The post's author, shown as "@name" under it. */
+    static final String EXTRA_CREDIT = "credit";
 
     /** Font families built into Android, so nothing needs bundling. */
     static final String[] FONT_NAMES = {"Classic", "Modern", "Strong", "Light", "Condensed",
@@ -173,6 +177,26 @@ public class StoryEditorActivity extends Activity {
         int avg = average(photo);
         backgrounds = photoColours(photo, avg);
         canvas.background = backgrounds[0];
+        if (getIntent().getBooleanExtra(EXTRA_REPOST, false)) {
+            canvas.shrinkPhoto(0.86f);
+            String credit = getIntent().getStringExtra(EXTRA_CREDIT);
+            if (credit != null && !credit.trim().isEmpty()) {
+                StoryCanvas.TextItem t = new StoryCanvas.TextItem();
+                t.text = "@" + credit.trim();
+                t.typeface = FONTS[0];
+                t.color = Color.WHITE;
+                t.shadow = false;
+                t.box = true;
+                t.boxColor = Color.BLACK;
+                t.boxAlpha = 200;
+                t.fontPx = 46;
+                float ph = photo.getHeight() * (StoryCanvas.W * 0.86f / photo.getWidth());
+                t.cy = Math.min(StoryCanvas.H - 160f, StoryCanvas.H / 2f + ph / 2f + 80f);
+                t.rebuild();
+                canvas.texts.add(t);
+                canvas.invalidate();
+            }
+        }
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
