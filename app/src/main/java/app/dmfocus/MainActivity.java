@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private LinearLayout tabBar;
     private ListView categoryList;
     private TextView categoryEmpty;
+    private TextView categoryHeader;
     private ImageButton categoryButton;
     private CategoryStore store;
     private FeedSettings feed;
@@ -269,6 +270,7 @@ public class MainActivity extends Activity {
         categoryButton = barButton(R.drawable.ic_folder, R.string.nav_category, v -> chooseCategoryForCurrentChat());
         categoryButton.setVisibility(View.GONE);
         bar.addView(categoryButton);
+        bar.addView(barButton(R.drawable.ic_settings, R.string.settings_title, v -> openFeedSettings()));
         ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
         profile.setOnLongClickListener(v -> { askUsername(); return true; });
         bar.addView(profile);
@@ -371,7 +373,8 @@ public class MainActivity extends Activity {
     private void onPath(String path) {
         updateFeedButton();
         boolean inbox = path.startsWith("/direct/inbox");
-        tabScroll.setVisibility(inbox ? View.VISIBLE : View.GONE);
+        // Categories now live as folder rows inside the chat list.
+        tabScroll.setVisibility(View.GONE);
         if (!inbox && currentTab != null) {
             currentTab = null;
             showCategoryList(false);
@@ -386,6 +389,7 @@ public class MainActivity extends Activity {
         }
         categoryButton.setVisibility(currentChatId != null ? View.VISIBLE : View.GONE);
         pushHidden();
+        pushCategories();
     }
 
     /** Tell the page which inbox rows belong to a category (hidden from "All"). */
@@ -409,6 +413,23 @@ public class MainActivity extends Activity {
         if (currentTab != null) showCategoryList(true);
     }
 
+    /** Send the folder rows (name, chat count, new-message count) to the page. */
+    private void pushCategories() {
+        JSONArray list = new JSONArray();
+        try {
+            for (String c : store.categories) {
+                JSONObject o = new JSONObject();
+                o.put("name", c);
+                o.put("count", store.inCategory(c).size());
+                o.put("unread", store.unreadCount(c));
+                list.put(o);
+            }
+        } catch (JSONException ignored) {
+        }
+        webView.evaluateJavascript("window.__dmFocusSetCategories && window.__dmFocusSetCategories("
+                + list + ")", null);
+    }
+
     private void refreshTabs() {
         tabBar.removeAllViews();
         tabBar.addView(tab(getString(R.string.tab_all), currentTab == null,
@@ -423,6 +444,7 @@ public class MainActivity extends Activity {
         }
         tabBar.addView(tab("+", false, v -> newCategory(null), null));
         tabBar.addView(tab(getString(R.string.settings_chip), false, v -> openFeedSettings(), null));
+        pushCategories();
     }
 
     private TextView tab(String label, boolean selected, View.OnClickListener click,
@@ -463,6 +485,16 @@ public class MainActivity extends Activity {
             return;
         }
         List<CategoryStore.Chat> chats = store.inCategory(currentTab);
+        if (categoryHeader == null) {
+            categoryHeader = new TextView(this);
+            categoryHeader.setTextSize(20);
+            categoryHeader.setTextColor(0xFFF2F5F8);
+            categoryHeader.setTypeface(null, android.graphics.Typeface.BOLD);
+            categoryHeader.setPadding(dp(16), dp(16), dp(16), dp(12));
+            categoryHeader.setOnClickListener(v -> selectTab(null));
+            categoryList.addHeaderView(categoryHeader, null, false);
+        }
+        categoryHeader.setText("\u2039  " + currentTab);
         categoryList.setAdapter(new ArrayAdapter<CategoryStore.Chat>(this, 0, chats) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
@@ -478,7 +510,9 @@ public class MainActivity extends Activity {
             }
         });
         categoryList.setOnItemClickListener((parent, view, pos, id) -> {
-            CategoryStore.Chat c = chats.get(pos);
+            Object item = parent.getItemAtPosition(pos);
+            if (!(item instanceof CategoryStore.Chat)) return;
+            CategoryStore.Chat c = (CategoryStore.Chat) item;
             currentTab = null;
             refreshTabs();
             showCategoryList(false);
@@ -495,12 +529,14 @@ public class MainActivity extends Activity {
             }
         });
         categoryList.setOnItemLongClickListener((parent, view, pos, id) -> {
-            CategoryStore.Chat c = chats.get(pos);
+            Object item = parent.getItemAtPosition(pos);
+            if (!(item instanceof CategoryStore.Chat)) return false;
+            CategoryStore.Chat c = (CategoryStore.Chat) item;
             chooseCategory(c.id, c.name);
             return true;
         });
         webView.setVisibility(View.INVISIBLE);
-        categoryList.setVisibility(chats.isEmpty() ? View.GONE : View.VISIBLE);
+        categoryList.setVisibility(View.VISIBLE);
         categoryEmpty.setVisibility(chats.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
@@ -864,6 +900,21 @@ public class MainActivity extends Activity {
                 currentChatName = name == null ? "" : name.trim();
                 store.seen(id, currentChatName);
             });
+        }
+
+        @JavascriptInterface
+        public void openCategory(String name) {
+            runOnUiThread(() -> { if (store.categories.contains(name)) selectTab(name); });
+        }
+
+        @JavascriptInterface
+        public void manageCategory(String name) {
+            runOnUiThread(() -> { if (store.categories.contains(name)) MainActivity.this.manageCategory(name); });
+        }
+
+        @JavascriptInterface
+        public void newCategory() {
+            runOnUiThread(() -> MainActivity.this.newCategory(null));
         }
 
         @JavascriptInterface

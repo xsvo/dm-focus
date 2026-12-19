@@ -252,25 +252,147 @@
     }
   }
 
+  // The element for a row that sits directly in the chat list, so hiding it
+  // collapses the space and our folder rows can sit between chats.
+  function listParts(threadRows) {
+    if (!threadRows.length) return null;
+    var container;
+    if (threadRows.length === 1) {
+      container = threadRows[0].parentElement;
+    } else {
+      container = threadRows[0].parentElement;
+      while (container && !container.contains(threadRows[1])) container = container.parentElement;
+    }
+    if (!container) return null;
+    function wrapper(row) {
+      var el = row;
+      while (el.parentElement && el.parentElement !== container) el = el.parentElement;
+      return el.parentElement === container ? el : row;
+    }
+    return { container: container, wrapper: wrapper };
+  }
+
+  function setHidden(el, hide) {
+    if (hide) {
+      if (!el.getAttribute('data-dmfocus-hidden')) {
+        el.setAttribute('data-dmfocus-hidden', '1');
+        el.style.setProperty('display', 'none', 'important');
+      }
+    } else if (el.getAttribute('data-dmfocus-hidden')) {
+      el.removeAttribute('data-dmfocus-hidden');
+      el.style.removeProperty('display');
+    }
+  }
+
+  // ------------------------------------------------------------ folder rows
+  var folders = [];          // [{name, count, unread}] from the app
+  var foldersSig = '';
+
+  window.__dmFocusSetCategories = function (list) {
+    folders = list || [];
+    foldersSig = '';
+    scheduleSweep();
+  };
+
+  function folderIcon() {
+    return '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="1.8" stroke-linejoin="round">' +
+      '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  }
+
+  function buildFolderBlock() {
+    var block = document.getElementById('dmfocus-folders');
+    if (!block) {
+      block = document.createElement('div');
+      block.id = 'dmfocus-folders';
+      block.style.cssText = 'display:block;width:100%;';
+    }
+    var sig = JSON.stringify(folders);
+    if (sig === foldersSig && block.childNodes.length) return block;
+    foldersSig = sig;
+    block.innerHTML = '';
+    function row(html, onTap, onHold) {
+      var r = document.createElement('div');
+      r.setAttribute('role', 'button');
+      r.className = 'dmfocus-folder';
+      r.style.cssText = 'display:flex;align-items:center;gap:16px;padding:12px 16px;cursor:pointer;' +
+        'color:#F2F5F8;font:16px -apple-system,Roboto,sans-serif;-webkit-user-select:none;user-select:none;';
+      r.innerHTML = html;
+      r.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); onTap(); }, true);
+      if (onHold) {
+        var t = null;
+        r.addEventListener('touchstart', function () { t = setTimeout(function () { t = null; onHold(); }, 550); }, { passive: true });
+        ['touchend', 'touchmove', 'touchcancel'].forEach(function (ev) {
+          r.addEventListener(ev, function () { clearTimeout(t); }, { passive: true });
+        });
+        r.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      }
+      block.appendChild(r);
+    }
+    var circle = 'width:56px;height:56px;border-radius:50%;background:#262C33;display:flex;align-items:center;justify-content:center;flex:none;';
+    folders.forEach(function (f) {
+      var sub = f.count + (f.count === 1 ? ' chat' : ' chats') +
+        (f.unread ? ' \u00B7 <b style="color:#F2F5F8">' + f.unread + ' new</b>' : '');
+      var safe = document.createElement('span');
+      safe.textContent = f.name;
+      row('<div style="' + circle + '">' + folderIcon() + '</div>' +
+          '<div style="flex:1;min-width:0"><div style="font-weight:' + (f.unread ? 700 : 400) + '">' + safe.innerHTML + '</div>' +
+          '<div style="color:#A8B3BD;font-size:14px;margin-top:2px">' + sub + '</div></div>' +
+          (f.unread ? '<div style="width:10px;height:10px;border-radius:50%;background:#3797F0"></div>' : ''),
+        function () { bridge(function (b) { b.openCategory(f.name); }); },
+        function () { bridge(function (b) { b.manageCategory(f.name); }); });
+    });
+    row('<div style="' + circle + 'font-size:26px;color:#A8B3BD">+</div>' +
+        '<div style="color:#A8B3BD">New category</div>',
+      function () { bridge(function (b) { b.newCategory(); }); }, null);
+    return block;
+  }
+
+  function placeFolders(parts, rowsInfo) {
+    var block = buildFolderBlock();
+    if (!parts) return;
+    // Under unread chats, above read ones.
+    var firstRead = null;
+    for (var i = 0; i < rowsInfo.length; i++) {
+      if (!rowsInfo[i].unread && !rowsInfo[i].hidden) { firstRead = parts.wrapper(rowsInfo[i].row); break; }
+    }
+    var anchorPos = firstRead ? getComputedStyle(firstRead).position : 'static';
+    if (anchorPos === 'absolute' || anchorPos === 'fixed') {
+      // The list positions rows itself; put the folders just above it instead.
+      if (block.nextSibling !== parts.container) parts.container.parentElement.insertBefore(block, parts.container);
+      return;
+    }
+    if (firstRead) {
+      if (block.parentElement !== parts.container || block.nextSibling !== firstRead) {
+        parts.container.insertBefore(block, firstRead);
+      }
+    } else if (block.parentElement !== parts.container || block.nextSibling) {
+      parts.container.appendChild(block);
+    }
+  }
+
   function sweepInbox() {
-    if (location.pathname.indexOf('/direct/inbox') !== 0) return;
+    if (location.pathname.indexOf('/direct/inbox') !== 0) {
+      var old = document.getElementById('dmfocus-folders');
+      if (old) old.remove();
+      return;
+    }
     sweepNotes();
-    var rows = findRows();
-    var report = [];
-    rows.forEach(function (row) {
+    var rows = findRows().filter(function (r) { return !r.closest('#dmfocus-folders'); });
+    var threadRows = rows.filter(isThreadRow);
+    var parts = listParts(threadRows);
+    var report = [], info = [];
+    threadRows.forEach(function (row) {
       var l = lines(row);
       var name = l[0];
       var unread = isUnread(row, l);
       report.push({ name: name, unread: unread });
       var hide = !!hidden[name] && !unread;
-      if (hide && row.style.display !== 'none') {
-        row.setAttribute('data-dmfocus-hidden', '1');
-        row.style.display = 'none';
-      } else if (!hide && row.getAttribute('data-dmfocus-hidden')) {
-        row.removeAttribute('data-dmfocus-hidden');
-        row.style.display = '';
-      }
+      info.push({ row: row, unread: unread, hidden: hide });
+      var target = parts ? parts.wrapper(row) : row;
+      setHidden(target, hide);
+      if (target !== row) setHidden(row, false);
     });
+    placeFolders(parts, info);
     var sig = JSON.stringify(report);
     if (sig !== lastRowsSig) {
       lastRowsSig = sig;
@@ -278,15 +400,35 @@
     }
   }
 
+  // Re-check as soon as Instagram changes the list (it reuses row elements
+  // while you scroll), so sorted chats never flash into view.
+  var sweepQueued = false;
+  function scheduleSweep() {
+    if (sweepQueued) return;
+    sweepQueued = true;
+    requestAnimationFrame(function () {
+      sweepQueued = false;
+      try { sweepInbox(); } catch (e) {}
+    });
+  }
+  function startObserver() {
+    if (!document.body) { setTimeout(startObserver, 50); return; }
+    new MutationObserver(function (muts) {
+      if (location.pathname.indexOf('/direct/inbox') !== 0) return;
+      for (var i = 0; i < muts.length; i++) {
+        var t = muts[i].target;
+        if (t.nodeType === 3) t = t.parentElement;
+        if (t && t.closest && t.closest('#dmfocus-folders')) continue;
+        scheduleSweep();
+        return;
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  startObserver();
+
   window.__dmFocusSetHidden = function (names) {
     hidden = {};
     (names || []).forEach(function (n) { hidden[n] = true; });
-    // Show everything again; the next sweep re-hides what it should.
-    var prev = document.querySelectorAll('[data-dmfocus-hidden]');
-    for (var i = 0; i < prev.length; i++) {
-      prev[i].removeAttribute('data-dmfocus-hidden');
-      prev[i].style.display = '';
-    }
     sweepInbox();
   };
 
