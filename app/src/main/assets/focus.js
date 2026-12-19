@@ -997,9 +997,10 @@
     if (hideNotes() || !notesData.length) return '';
     return '<div style="display:flex;gap:14px;overflow-x:auto;padding:12px 16px 4px">' +
       notesData.map(function (n, i) {
-        return '<div class="dmf-note" data-i="' + i + '" style="flex:none;width:84px;text-align:center">' +
-          '<div style="background:#262C33;border-radius:14px;padding:6px 8px;font-size:12px;min-height:16px;' +
-          'white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(n.bubble || '\u2026') + '</div>' +
+        return '<div class="dmf-note" data-i="' + i + '" style="flex:none;width:104px;text-align:center">' +
+          '<div style="background:#262C33;border-radius:14px;padding:6px 8px;font-size:12px;line-height:15px;' +
+          'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word">' +
+          esc((n.bubble || '\u2026').replace(/(\.\.\.|\u2026)$/, '') + ((n.bubble || '').match(/(\.\.\.|\u2026)$/) ? '\u2026' : '')) + '</div>' +
           (n.img ? '<img src="' + esc(n.img) + '" style="width:64px;height:64px;border-radius:50%;object-fit:cover;margin-top:4px">' : '') +
           '<div style="font-size:12px;color:#A8B3BD;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(n.label) + '</div></div>';
       }).join('') + '</div>';
@@ -1201,6 +1202,42 @@
     }
   }
 
+  // Tap Instagram's own note (bubble, picture, then the whole item) so its
+  // note editor or viewer opens; our inbox hides itself while that's open.
+  function tapNote(note) {
+    if (!note) return;
+    var leaves = document.querySelectorAll('span, div');
+    var targets = [];
+    for (var i = 0; i < leaves.length; i++) {
+      var el = leaves[i];
+      if (el.children.length || el.closest('#dmf-inbox')) continue;
+      var t = (el.textContent || '').trim();
+      if (t && (t === note.bubble || t === note.label)) targets.push(el);
+    }
+    var tapped = false;
+    targets.forEach(function (el) {
+      if (tapped) return;
+      var c = el.closest('[role="button"], button, a') || el;
+      ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (type) {
+        c.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+      });
+      c.click();
+      tapped = true;
+    });
+    // If nothing opened, also try the note's picture.
+    setTimeout(function () {
+      if (onInbox() && !document.querySelector('[role="dialog"]')) {
+        var imgs = document.querySelectorAll('img');
+        for (var j = 0; j < imgs.length; j++) {
+          if (imgs[j].src === note.img && !imgs[j].closest('#dmf-inbox')) {
+            (imgs[j].closest('[role="button"], button, a') || imgs[j]).click();
+            break;
+          }
+        }
+      }
+    }, 600);
+  }
+
   function wireListGestures(list) {
     var timer = null, start = null, held = false;
     list.addEventListener('touchstart', function (e) {
@@ -1236,14 +1273,7 @@
       if (f) { showFolder(f.getAttribute('data-name')); return; }
       if (e.target.closest('.dmf-newcat')) { bridge(function (b) { b.newCategory(); }); return; }
       var n = e.target.closest('.dmf-note');
-      if (n) {
-        var note = notesData[+n.getAttribute('data-i')];
-        var rows = findRows();
-        for (var i = 0; i < rows.length; i++) {
-          var l = lines(rows[i]);
-          if (!isThreadRow(rows[i]) && l[l.length - 1] === note.label) { rows[i].click(); break; }
-        }
-      }
+      if (n) tapNote(notesData[+n.getAttribute('data-i')]);
     });
     // Hold a folder to manage it.
     var ftimer = null;
