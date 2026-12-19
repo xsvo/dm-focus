@@ -444,6 +444,161 @@
     return false;
   };
 
+  // ------------------------------------------------------- quick reactions
+  // Hold a message in a chat: a bar of emoji appears. Picking one does what
+  // you'd do by hand (tap the message, tap React, pick the emoji).
+  var QUICK = ['\u2764\uFE0F', '\uD83D\uDE02', '\uD83D\uDE2E', '\uD83D\uDE22', '\uD83D\uDE21', '\uD83D\uDC4D'];
+  var REACT_LABEL = /^(React|Add reaction|React to message|Add a reaction|Reactions?)$/i;
+
+  function inChat() { return /^\/direct\/t\//.test(location.pathname); }
+  function strip(t) { return (t || '').replace(/[\uFE0E\uFE0F\s]/g, ''); }
+
+  function bubbleAt(target) {
+    if (target.closest('textarea, input, [contenteditable="true"], header, [role="banner"], #dmfocus-react')) return null;
+    var cell = target.closest('[role="row"], [role="gridcell"], [role="listitem"]');
+    var el = cell || target;
+    if (!(el.innerText || el.querySelector('img, video'))) return null;
+    return el;
+  }
+
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function visible(el) {
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function findReactButton(near) {
+    var y = near.getBoundingClientRect().top + near.getBoundingClientRect().height / 2;
+    var best = null, bestD = 1e9;
+    var els = document.querySelectorAll('[aria-label]');
+    for (var i = 0; i < els.length; i++) {
+      var lab = (els[i].getAttribute('aria-label') || '').trim();
+      if (!REACT_LABEL.test(lab) || !visible(els[i])) continue;
+      if (els[i].closest('form, footer, [role="textbox"]')) continue; // the composer's emoji button
+      var r = els[i].getBoundingClientRect();
+      var d = Math.abs(r.top + r.height / 2 - y);
+      if (d < bestD) { bestD = d; best = els[i]; }
+    }
+    return best && (best.closest('button, [role="button"]') || best);
+  }
+
+  function findEmoji(emoji) {
+    var want = strip(emoji);
+    var els = document.querySelectorAll('[role="dialog"] *, [role="menu"] *, [role="button"], button, img[alt]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!visible(el)) continue;
+      var t = el.tagName === 'IMG' ? el.getAttribute('alt') : (el.children.length ? '' : el.textContent);
+      if (strip(t) === want || strip(el.getAttribute('aria-label')) === want) {
+        return el.closest('button, [role="button"]') || el;
+      }
+    }
+    return null;
+  }
+
+  function openPicker(bubble) {
+    bubble.click();
+    return wait(350).then(function () {
+      var btn = findReactButton(bubble);
+      if (!btn) {
+        // Some layouts show actions on hover instead of tap.
+        ['mouseover', 'mouseenter', 'mousemove'].forEach(function (t) {
+          bubble.dispatchEvent(new MouseEvent(t, { bubbles: true }));
+        });
+        return wait(300).then(function () { return findReactButton(bubble); });
+      }
+      return btn;
+    }).then(function (btn) {
+      if (!btn) throw new Error('no react button');
+      btn.click();
+      return wait(400);
+    });
+  }
+
+  function react(bubble, emoji) {
+    openPicker(bubble).then(function () {
+      if (!emoji) return; // "+" : leave the full picker open
+      var e = findEmoji(emoji);
+      if (!e) throw new Error('emoji not found');
+      e.click();
+    }).catch(function () {
+      bridge(function (b) { b.reactFailed(); });
+    });
+  }
+
+  function closeReactBar() {
+    var bar = document.getElementById('dmfocus-react');
+    if (bar) bar.remove();
+  }
+
+  function showReactBar(bubble, x, y) {
+    closeReactBar();
+    var bar = document.createElement('div');
+    bar.id = 'dmfocus-react';
+    bar.style.cssText = 'position:fixed;z-index:2147483647;display:flex;gap:4px;padding:6px 8px;' +
+      'background:#262C33;border-radius:28px;box-shadow:0 4px 16px rgba(0,0,0,.5);';
+    QUICK.concat(['+']).forEach(function (emo) {
+      var b = document.createElement('button');
+      b.textContent = emo;
+      b.style.cssText = 'font-size:26px;line-height:1;background:none;border:0;padding:6px;color:#F2F5F8;';
+      b.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeReactBar();
+        react(bubble, emo === '+' ? null : emo);
+      });
+      bar.appendChild(b);
+    });
+    document.body.appendChild(bar);
+    var w = bar.offsetWidth, h = bar.offsetHeight;
+    var left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2));
+    var top = y - h - 24 < 8 ? y + 24 : y - h - 24;
+    bar.style.left = left + 'px';
+    bar.style.top = top + 'px';
+  }
+
+  var chatTimer = null, chatStart = null, chatSwallow = false;
+  document.addEventListener('touchstart', function (e) {
+    if (!inChat() || e.touches.length !== 1) return;
+    if (e.target.closest('#dmfocus-react')) return;
+    closeReactBar();
+    var bubble = bubbleAt(e.target);
+    if (!bubble) return;
+    var t = e.touches[0];
+    chatStart = { x: t.clientX, y: t.clientY };
+    clearTimeout(chatTimer);
+    chatTimer = setTimeout(function () {
+      chatTimer = null;
+      chatSwallow = true;
+      setTimeout(function () { chatSwallow = false; }, 1000);
+      try { navigator.vibrate && navigator.vibrate(15); } catch (err) {}
+      showReactBar(bubble, chatStart.x, chatStart.y);
+    }, 450);
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!chatTimer || !chatStart) return;
+    var t = e.touches[0];
+    if (Math.abs(t.clientX - chatStart.x) > 10 || Math.abs(t.clientY - chatStart.y) > 10) {
+      clearTimeout(chatTimer);
+      chatTimer = null;
+    }
+  }, { passive: true, capture: true });
+  ['touchend', 'touchcancel'].forEach(function (ev) {
+    document.addEventListener(ev, function () { clearTimeout(chatTimer); chatTimer = null; }, true);
+  });
+  document.addEventListener('click', function (e) {
+    if (chatSwallow && !e.target.closest('#dmfocus-react')) {
+      e.preventDefault();
+      e.stopPropagation();
+      chatSwallow = false;
+    }
+  }, true);
+  document.addEventListener('contextmenu', function (e) {
+    if (inChat() && bubbleAt(e.target)) e.preventDefault();
+  }, true);
+  document.addEventListener('scroll', closeReactBar, true);
+
   setInterval(sweepInbox, 800);
   setTimeout(reportPath, 0);
 
@@ -474,6 +629,7 @@
     'html.dmfocus-create #dmfocus-create-hint, html.dmfocus-create #dmfocus-create-hint *' +
     '{ visibility: visible !important; }' +
     'html.dmfocus-create main article { display: none !important; }' +
+    'html.dmfocus-chat [role="row"], html.dmfocus-chat [role="gridcell"] { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }' +
     'html.dmfocus-reel, html.dmfocus-reel body { overscroll-behavior: none !important; }' +
     // The inbox's back arrow only leads to the (blocked) home feed.
     'html.dmfocus-inbox :is(a, button, [role="button"]):has(svg[aria-label="Back"]),' +
@@ -492,6 +648,7 @@
   function markReel() {
     if (!document.documentElement) return;
     document.documentElement.classList.toggle('dmfocus-reel', !!reelId(location.pathname));
+    document.documentElement.classList.toggle('dmfocus-chat', /^\/direct\/t\//.test(location.pathname));
     document.documentElement.classList.toggle('dmfocus-inbox', location.pathname.indexOf('/direct/inbox') === 0);
   }
 

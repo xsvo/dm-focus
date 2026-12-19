@@ -867,6 +867,12 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void reactFailed() {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, R.string.react_failed,
+                    Toast.LENGTH_LONG).show());
+        }
+
+        @JavascriptInterface
         public void rowLongPress(String id, String name) {
             runOnUiThread(() -> {
                 if (name == null || name.trim().isEmpty()) return;
