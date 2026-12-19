@@ -939,13 +939,60 @@
   }
   setInterval(sweepChrome, 1000);
 
-  // Create mode: keep Instagram's own "New post" and "Your story" buttons.
-  var CREATE_LABELS = /^(New post|Create|New story|Add to story|Your story|Add story)$/i;
+  // Create mode: Instagram's own "New post" and "Your story" buttons stay
+  // hidden; two big buttons of ours tap them for you.
+  var STORY_LABEL = /^(Your story|Add to story|New story|Add story)$/i;
+  var POST_LABEL = /^(New post|Create)$/i;
+  var createTargets = { story: null, post: null };
 
-  function keep(el) {
-    var t = el.closest('a, button, [role="button"], [role="link"], li') || el;
-    t.classList.add('dmfocus-keep');
-    return t;
+  function clickable(el) {
+    return el.closest('a, button, [role="button"], [role="link"], li') || el;
+  }
+
+  function findCreateTargets() {
+    var story = null, post = null;
+    var labelled = document.querySelectorAll('[aria-label]');
+    for (var i = 0; i < labelled.length; i++) {
+      var lab = (labelled[i].getAttribute('aria-label') || '').trim();
+      if (!post && POST_LABEL.test(lab)) post = clickable(labelled[i]);
+      if (!story && STORY_LABEL.test(lab)) story = clickable(labelled[i]);
+    }
+    if (!story) {
+      var leaves = document.querySelectorAll('span, div');
+      for (var j = 0; j < leaves.length; j++) {
+        if (leaves[j].children.length) continue;
+        if (STORY_LABEL.test((leaves[j].textContent || '').trim())) {
+          var item = clickable(leaves[j]);
+          if (item === leaves[j] && leaves[j].parentElement) item = leaves[j].parentElement;
+          story = item;
+          break;
+        }
+      }
+    }
+    createTargets.story = story;
+    createTargets.post = post;
+  }
+
+  function tapStory() {
+    var t = createTargets.story;
+    if (!t) return;
+    bridge(function (b) { b.storyRequested(); });
+    var img = t.querySelector && t.querySelector('img');
+    (img || t).click();
+  }
+
+  function tapPost() {
+    if (createTargets.post) createTargets.post.click();
+  }
+
+  function bigButton(label, sub, onTap) {
+    var b = document.createElement('button');
+    b.style.cssText = 'display:block;width:100%;max-width:420px;margin:0 auto 20px;padding:28px 20px;' +
+      'border:0;border-radius:24px;background:#262C33;color:#F2F5F8;text-align:center;' +
+      'font:600 24px -apple-system,Roboto,sans-serif;';
+    b.innerHTML = label + '<div style="font:400 14px -apple-system,Roboto,sans-serif;color:#A8B3BD;margin-top:6px">' + sub + '</div>';
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); onTap(); });
+    return b;
   }
 
   function sweepCreate() {
@@ -953,39 +1000,36 @@
     if (!root) return;
     guardHome();
     var active = inCreateMode() && (location.pathname === '/' || location.pathname === '');
+    var panel = document.getElementById('dmfocus-create-hint');
     if (!active) {
-      var hint0 = document.getElementById('dmfocus-create-hint');
-      if (hint0) hint0.remove();
+      if (panel) panel.remove();
       return;
     }
-    var found = 0;
-    var labelled = document.querySelectorAll('[aria-label]');
-    for (var i = 0; i < labelled.length; i++) {
-      if (CREATE_LABELS.test((labelled[i].getAttribute('aria-label') || '').trim())) { keep(labelled[i]); found++; }
+    findCreateTargets();
+    // Hide the panel while Instagram's own create screens are open.
+    var dialogOpen = !!document.querySelector('[role="dialog"]');
+    if (!panel && document.body) {
+      panel = document.createElement('div');
+      panel.id = 'dmfocus-create-hint';
+      panel.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;' +
+        'padding:24px;background:#0C1014;z-index:2147483646;';
+      panel.appendChild(bigButton('Story', 'Photo or video, with the DM Focus editor', tapStory));
+      panel.appendChild(bigButton('Post', 'Photo or video to your profile', tapPost));
+      var status = document.createElement('div');
+      status.id = 'dmfocus-create-status';
+      status.style.cssText = 'text-align:center;color:#A8B3BD;font:14px sans-serif;margin-top:8px;';
+      panel.appendChild(status);
+      document.body.appendChild(panel);
     }
-    var leaves = document.querySelectorAll('span, div');
-    for (var j = 0; j < leaves.length; j++) {
-      if (leaves[j].children.length) continue;
-      if (CREATE_LABELS.test((leaves[j].textContent || '').trim())) {
-        var item = keep(leaves[j]);
-        // "Your story" is a label under your picture: keep the whole tray item.
-        if (item === leaves[j] && leaves[j].parentElement) keep(leaves[j].parentElement);
-        found++;
-      }
-    }
-    var hint = document.getElementById('dmfocus-create-hint');
-    if (!hint && document.body) {
-      hint = document.createElement('div');
-      hint.id = 'dmfocus-create-hint';
-      hint.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:16px 20px;' +
-        'background:#0C1014;color:#F2F5F8;font:15px sans-serif;text-align:center;z-index:2147483647';
-      document.body.appendChild(hint);
-    }
-    if (hint) {
-      hint.textContent = found
-        ? 'Tap + to post a photo, or your picture ("Your story") to add a story.'
-        : 'Loading Instagram\u2019s create buttons\u2026';
-    }
+    if (!panel) return;
+    panel.style.display = dialogOpen ? 'none' : 'flex';
+    var btns = panel.querySelectorAll('button');
+    btns[0].disabled = !createTargets.story;
+    btns[1].disabled = !createTargets.post;
+    btns[0].style.opacity = createTargets.story ? '1' : '0.4';
+    btns[1].style.opacity = createTargets.post ? '1' : '0.4';
+    var st = document.getElementById('dmfocus-create-status');
+    if (st) st.textContent = (createTargets.story && createTargets.post) ? '' : 'Loading\u2026';
   }
   setInterval(sweepCreate, 500);
 
