@@ -39,12 +39,14 @@ class StoryCanvas extends View {
         /** 0 = plain, 1 = shadow, 2 = box behind the text. */
         int style = 1;
         int boxColor = Color.BLACK;
+        /** Letter size before pinching. Smaller fits more words per line. */
+        float fontPx = BASE_TEXT_PX;
         StaticLayout layout;
 
         void rebuild() {
             TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             p.setTypeface(typeface);
-            p.setTextSize(BASE_TEXT_PX);
+            p.setTextSize(fontPx);
             p.setColor(color);
             if (style == 1) p.setShadowLayer(6f, 0f, 2f, 0x99000000);
             int width = (int) Math.min(W * 0.85f, Math.ceil(Layout.getDesiredWidth(text, p)) + 2);
@@ -60,6 +62,7 @@ class StoryCanvas extends View {
     interface Listener {
         void onTapText(TextItem item);
         void onDragging(boolean dragging, boolean overBin);
+        void onSelect(TextItem item);
     }
 
     private Bitmap photo;
@@ -203,6 +206,7 @@ class StoryCanvas extends View {
                 active = t != null ? t : photoT;
                 activeIsText = t != null;
                 if (t != null) { texts.remove(t); texts.add(t); } // bring to front
+                if (listener != null) listener.onSelect(t);
                 lastX = e.getX();
                 lastY = e.getY();
                 downX = lastX;
@@ -265,6 +269,7 @@ class StoryCanvas extends View {
                     TextItem t = (TextItem) active;
                     if (overBin) {
                         texts.remove(t);
+                        if (listener != null) listener.onSelect(null);
                     } else if (!moved && !twoFinger && e.getActionMasked() == MotionEvent.ACTION_UP
                             && listener != null) {
                         listener.onTapText(t);

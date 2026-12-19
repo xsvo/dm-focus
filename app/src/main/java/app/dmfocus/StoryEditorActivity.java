@@ -62,6 +62,10 @@ public class StoryEditorActivity extends Activity {
     private int lastFont = 1, lastColor = 0, lastStyle = 1;
     private LinearLayout topBar;
     private TextView hint;
+    private LinearLayout sizeRow;
+    private android.widget.SeekBar sizeBar;
+    private StoryCanvas.TextItem selected;
+    static final float MIN_PX = 28f, MAX_PX = 180f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,7 +83,6 @@ public class StoryEditorActivity extends Activity {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(8), dp(8), dp(8), dp(8));
         topBar.addView(pill("\u2715", v -> { setResult(RESULT_CANCELED); finish(); }));
-        topBar.addView(pill(getString(R.string.story_skip), v -> skip()));
         View spacer = new View(this);
         topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         topBar.addView(pill(getString(R.string.story_bg), v -> nextBackground()));
@@ -99,6 +102,44 @@ public class StoryEditorActivity extends Activity {
         root.addView(hint, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
+        // Text size: smaller letters fit more words on a line, bigger fit fewer.
+        sizeRow = new LinearLayout(this);
+        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        sizeRow.setGravity(Gravity.CENTER_VERTICAL);
+        sizeRow.setPadding(dp(16), dp(6), dp(16), dp(6));
+        GradientDrawable rowBg = new GradientDrawable();
+        rowBg.setCornerRadius(dp(22));
+        rowBg.setColor(0x99000000);
+        sizeRow.setBackground(rowBg);
+        TextView small = new TextView(this);
+        small.setText("A");
+        small.setTextColor(Color.WHITE);
+        small.setTextSize(13);
+        sizeBar = new android.widget.SeekBar(this);
+        sizeBar.setMax(100);
+        TextView big = new TextView(this);
+        big.setText("A");
+        big.setTextColor(Color.WHITE);
+        big.setTextSize(24);
+        sizeRow.addView(small);
+        sizeRow.addView(sizeBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sizeRow.addView(big);
+        sizeRow.setVisibility(View.GONE);
+        FrameLayout.LayoutParams srp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        srp.setMargins(dp(16), 0, dp(16), dp(56));
+        root.addView(sizeRow, srp);
+        sizeBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean fromUser) {
+                if (!fromUser || selected == null) return;
+                selected.fontPx = MIN_PX + (MAX_PX - MIN_PX) * p / 100f;
+                selected.rebuild();
+                canvas.invalidate();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+
         setContentView(root);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -114,7 +155,9 @@ public class StoryEditorActivity extends Activity {
             @Override public void onDragging(boolean dragging, boolean overBin) {
                 topBar.setVisibility(dragging ? View.INVISIBLE : View.VISIBLE);
                 hint.setVisibility(dragging ? View.INVISIBLE : View.VISIBLE);
+                if (selected != null) sizeRow.setVisibility(dragging ? View.INVISIBLE : View.VISIBLE);
             }
+            @Override public void onSelect(StoryCanvas.TextItem item) { select(item); }
         });
 
         Bitmap photo = load(source);
@@ -285,6 +328,7 @@ public class StoryEditorActivity extends Activity {
                     String text = input.getText().toString().trim();
                     if (text.isEmpty()) {
                         if (existing != null) canvas.texts.remove(existing);
+                        select(null);
                         canvas.invalidate();
                         return;
                     }
@@ -301,6 +345,7 @@ public class StoryEditorActivity extends Activity {
                         t.cy = StoryCanvas.H * 0.4f;
                         canvas.texts.add(t);
                     }
+                    select(t);
                     lastFont = font[0];
                     lastColor = color[0];
                     lastStyle = style[0];
@@ -310,11 +355,22 @@ public class StoryEditorActivity extends Activity {
         if (existing != null) {
             b.setNeutralButton(R.string.story_delete_text, (d, w) -> {
                 canvas.texts.remove(existing);
+                select(null);
                 canvas.invalidate();
             });
         }
         b.show();
         input.requestFocus();
+    }
+
+    private void select(StoryCanvas.TextItem item) {
+        selected = item;
+        if (item == null) {
+            sizeRow.setVisibility(View.GONE);
+            return;
+        }
+        sizeBar.setProgress(Math.round((item.fontPx - MIN_PX) / (MAX_PX - MIN_PX) * 100f));
+        sizeRow.setVisibility(View.VISIBLE);
     }
 
     private static int indexOf(Typeface t) {
