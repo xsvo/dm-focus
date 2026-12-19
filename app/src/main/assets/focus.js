@@ -1040,8 +1040,12 @@
       '<button id="dmf-gear" style="' + btn + '">' + gear + '</button>' +
       '<div id="dmf-user" style="font-weight:700;font-size:20px"></div>' +
       '<button id="dmf-compose" style="' + btn + '">' + pen + '</button></div>' +
-      '<div id="dmf-tabs" style="display:flex;border-bottom:1px solid #262C33"></div>' +
-      '<div id="dmf-search" style="margin:12px 16px 4px;padding:10px 14px;border-radius:12px;background:#262C33;color:#A8B3BD">Search</div>' +
+      // Tabs and search share one compact row, leaving more room for chats.
+      '<div style="display:flex;align-items:center;gap:6px;padding:4px 12px 8px;border-bottom:1px solid #262C33">' +
+      '<div id="dmf-tabs" style="display:flex;gap:6px;flex:1;min-width:0"></div>' +
+      '<button id="dmf-search" aria-label="Search" style="' + btn + 'flex:none;width:38px;height:34px;border-radius:17px;background:#262C33">' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2F5F8" stroke-width="2.2" stroke-linecap="round">' +
+      '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>' +
       '<div id="dmf-list" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:16px"></div>';
     document.body.appendChild(o);
 
@@ -1079,8 +1083,8 @@
     el.setAttribute('data-sig', sig);
     el.innerHTML = tabs.map(function (t) {
       var on = t === inboxTab;
-      return '<div class="dmf-tab" data-tab="' + t + '" style="flex:1;text-align:center;padding:12px 0;font-weight:600;' +
-        'color:' + (on ? '#F2F5F8' : '#A8B3BD') + ';border-bottom:2px solid ' + (on ? '#F2F5F8' : 'transparent') + '">' + t + '</div>';
+      return '<div class="dmf-tab" data-tab="' + t + '" style="flex:1;text-align:center;padding:7px 0;font-weight:600;font-size:14px;' +
+        'border-radius:17px;background:' + (on ? '#F2F5F8' : '#262C33') + ';color:' + (on ? '#0C1014' : '#F2F5F8') + '">' + t + '</div>';
     }).join('');
     Array.prototype.forEach.call(el.querySelectorAll('.dmf-tab'), function (t) {
       t.addEventListener('click', function () {
@@ -1134,8 +1138,8 @@
     if (!onInbox()) return;
     var o = ensureOverlay();
     if (!o) return;
-    var chrome = ['#dmf-tabs', '#dmf-search'];
-    chrome.forEach(function (sel) { var e = o.querySelector(sel); if (e) e.style.display = openFolder ? 'none' : ''; });
+    var bar = o.querySelector('#dmf-tabs');
+    if (bar && bar.parentElement) bar.parentElement.style.display = openFolder ? 'none' : 'flex';
     if (openFolder) {
       if (!folders.some(function (f) { return f.name === openFolder; })) { openFolder = null; }
       else { renderFolderPage(o); return; }
