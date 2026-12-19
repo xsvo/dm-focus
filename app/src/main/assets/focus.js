@@ -821,7 +821,23 @@
   }
 
   function igThreadRows() {
-    return findRows().filter(function (r) { return !r.closest('#dmf-inbox') && isThreadRow(r); });
+    // Requests often have no time stamp, so any chat-shaped row counts there.
+    var loose = inboxTab === 'Requests';
+    return findRows().filter(function (r) { return !r.closest('#dmf-inbox') && (loose || isThreadRow(r)); });
+  }
+
+  var tabSwitchAt = 0;
+
+  /** Instagram's own "nothing here" text, if it's showing one. */
+  function igEmptyText() {
+    var leaves = document.querySelectorAll('span, div, h1, h2, h3');
+    for (var i = 0; i < leaves.length; i++) {
+      var el = leaves[i];
+      if (el.children.length || el.closest('#dmf-inbox')) continue;
+      var t = (el.textContent || '').trim();
+      if (t.length < 80 && /^(no (message )?requests|no messages|you don.t have any|no chats)/i.test(t)) return t;
+    }
+    return '';
   }
 
   function currentIgTab() {
@@ -1071,6 +1087,7 @@
         var name = t.getAttribute('data-tab');
         var ig = igTabEl(name);
         inboxTab = name;
+        tabSwitchAt = Date.now();
         renderInbox();
         if (ig) ig.click();
         setTimeout(function () { scrapeInbox(); renderInbox(); fullScan(); }, 900);
@@ -1134,7 +1151,8 @@
       if (r.unread) unread.push(r);
       else if (!hidden[r.name]) read.push(r);
     });
-    var sig = JSON.stringify([inboxTab, rows, folders, notesData, hideNotes()]);
+    var sig = JSON.stringify([inboxTab, rows, folders, notesData, hideNotes(),
+      rows.length ? 0 : [Date.now() - tabSwitchAt > 3500, igEmptyText()]]);
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
     var list = o.querySelector('#dmf-list');
@@ -1147,7 +1165,17 @@
     }
     html += read.map(rowHtml).join('');
     if (!rows.length) {
-      html += '<div style="padding:40px 24px;text-align:center;color:#A8B3BD">Loading your chats\u2026</div>';
+      var waited = Date.now() - tabSwitchAt > 3500;
+      var empty = igEmptyText();
+      if (empty || (waited && inboxTab === 'Requests' && !igThreadRows().length && !document.querySelector('[role="progressbar"], svg[aria-label="Loading..."]'))) {
+        html += '<div style="padding:40px 24px;text-align:center;color:#A8B3BD">' +
+          esc(empty || (inboxTab === 'Requests' ? 'No message requests' : 'No chats here')) + '</div>';
+      } else if (waited) {
+        html += '<div style="padding:40px 24px;text-align:center;color:#A8B3BD">Still loading\u2026</div>' +
+          '<div class="dmf-passthrough" style="margin:0 auto;width:fit-content;padding:10px 18px;border-radius:20px;background:#262C33;color:#F2F5F8">Show Instagram\u2019s view</div>';
+      } else {
+        html += '<div style="padding:40px 24px;text-align:center;color:#A8B3BD">Loading your chats\u2026</div>';
+      }
     }
     list.innerHTML = html;
     list.scrollTop = keep;
@@ -1269,6 +1297,7 @@
       var row = e.target.closest('.dmf-row');
       if (row) { openRow(row.getAttribute('data-name')); return; }
       if (e.target.closest('.dmf-back')) { showFolder(null); return; }
+      if (e.target.closest('.dmf-passthrough')) { searchMode = true; updateOverlayVisibility(); return; }
       var f = e.target.closest('.dmf-folder');
       if (f) { showFolder(f.getAttribute('data-name')); return; }
       if (e.target.closest('.dmf-newcat')) { bridge(function (b) { b.newCategory(); }); return; }
