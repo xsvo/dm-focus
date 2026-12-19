@@ -1349,6 +1349,37 @@
     });
   }
 
+  // Safety net: every minute, ask Instagram for the newest few chats. If one
+  // is missing from the list, Instagram's page has gone stale: reload it
+  // (the list redraws from the saved copy straight away).
+  setInterval(function () {
+    if (!onInbox() || document.hidden || !window.fetch || listBusy()) return;
+    if (inboxTab !== 'Primary' && inboxTab !== 'General') return;
+    var tab = inboxTab;
+    fetch('/api/v1/direct_v2/inbox/?persistentBadging=true&limit=5&thread_message_limit=1&folder=' + (tab === 'Primary' ? 0 : 1),
+      { credentials: 'include', headers: {
+        'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (j) {
+        var threads = j && j.inbox && j.inbox.threads;
+        if (!threads || !onInbox() || inboxTab !== tab) return;
+        var rows = tabData().rows;
+        var tried = {};
+        try { tried = JSON.parse(sessionStorage.getItem('dmfStaleTried') || '{}'); } catch (e) {}
+        var missing = threads.slice(0, 3).filter(function (t) {
+          var title = (t.thread_title || '').trim();
+          if (!title || rows[title]) return false;
+          for (var k in rows) if (rows[k].id && rows[k].id === t.thread_id) return false;
+          return !tried[title];
+        });
+        if (!missing.length) return;
+        missing.forEach(function (t) { tried[(t.thread_title || '').trim()] = Date.now(); });
+        try { sessionStorage.setItem('dmfStaleTried', JSON.stringify(tried)); } catch (e) {}
+        location.reload();
+      })
+      .catch(function () {});
+  }, 60000);
+
   /** Which folder a row belongs to: by chat id first, display name as a fallback. */
   function folderOf(r) {
     for (var i = 0; i < folders.length; i++) {

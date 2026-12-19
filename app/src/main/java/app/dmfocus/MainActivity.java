@@ -234,7 +234,33 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        pausedAt = System.currentTimeMillis();
         CookieManager.getInstance().flush();
+    }
+
+    /**
+     * While the app is in the background Android freezes the page, and
+     * Instagram's live connection drops, so new messages stop arriving.
+     * After a minute away, reload the chat list (it redraws instantly from
+     * the saved copy, then fills in what's new).
+     */
+    private long pausedAt;
+    private boolean inboxStale;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60_000) inboxStale = true;
+        pausedAt = 0;
+        refreshInboxIfStale();
+    }
+
+    private void refreshInboxIfStale() {
+        if (!inboxStale || webView == null) return;
+        String url = webView.getUrl();
+        if (url == null || !Uri.parse(url).getPath().startsWith("/direct/inbox")) return;
+        inboxStale = false;
+        webView.reload();
     }
 
     @Override
@@ -408,6 +434,7 @@ public class MainActivity extends Activity {
         updateFeedButton();
         boolean inbox = path.startsWith("/direct/inbox");
         onStory = path.startsWith("/stories/");
+        if (inbox) refreshInboxIfStale();
         updateBottomBar();
         // Categories now live as folder rows inside the chat list.
         tabScroll.setVisibility(View.GONE);
