@@ -691,7 +691,7 @@ public class MainActivity extends Activity {
 
         Switch hideNotes = new Switch(this);
         hideNotes.setText(R.string.hide_notes);
-        hideNotes.setChecked(prefs.getBoolean("hide_notes", false));
+        hideNotes.setChecked(prefs.getBoolean("hide_notes", true));
         hideNotes.setPadding(0, dp(8), 0, dp(16));
         box.addView(hideNotes);
 
@@ -934,7 +934,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean hideNotes() {
-            return prefs.getBoolean("hide_notes", false);
+            return prefs.getBoolean("hide_notes", true);
         }
 
         @JavascriptInterface
