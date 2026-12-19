@@ -274,7 +274,6 @@ public class MainActivity extends Activity {
         categoryButton = barButton(R.drawable.ic_folder, R.string.nav_category, v -> chooseCategoryForCurrentChat());
         categoryButton.setVisibility(View.GONE);
         bar.addView(categoryButton);
-        bar.addView(barButton(R.drawable.ic_settings, R.string.settings_title, v -> openFeedSettings()));
         ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
         profile.setOnLongClickListener(v -> { askUsername(); return true; });
         bar.addView(profile);
@@ -956,6 +955,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void newCategory() {
             runOnUiThread(() -> MainActivity.this.newCategory(null));
+        }
+
+        @JavascriptInterface
+        public void openSettings() {
+            runOnUiThread(MainActivity.this::openFeedSettings);
         }
 
         @JavascriptInterface

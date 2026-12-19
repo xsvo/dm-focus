@@ -15,7 +15,7 @@ Categories show as folder rows inside your chat list: chats with new messages fi
 Instagram's website has a very basic story editor, so DM Focus has its own. Tap **Your story** on the post screen and pick a photo: drag to move, pinch to resize, twist to rotate, tap **Background** to change the fill colour, and **Aa** to add text (10 fonts, 10 colours, plain/shadow/box styles). Tap text to edit it, drag it to the bin to delete it. **Next** hands the finished 1080x1920 image to Instagram; **Skip** sends the original photo. Videos go straight to Instagram.
 
 ## Following-only feed (optional)
-Off by default. Tap the **⚙ settings** button in the bottom bar to turn it on, pick the days (and optionally a time window), and choose whether reposts are shown. On an allowed day a feed button appears in the bottom bar and opens Instagram's Following feed. Suggested posts, ads, sponsored and paid-partnership posts, posts from accounts you don't follow, and posts shown because someone liked or commented on them are removed. Reposts are hidden unless you allow them. Reels and Explore stay blocked every day, and the feed closes itself when the allowed time ends.
+Off by default. Tap the **⚙ gear** at the top left of the inbox to turn it on, pick the days (and optionally a time window), and choose whether reposts are shown. On an allowed day a feed button appears in the bottom bar and opens Instagram's Following feed. Suggested posts, ads, sponsored and paid-partnership posts, posts from accounts you don't follow, and posts shown because someone liked or commented on them are removed. Reposts are hidden unless you allow them. Reels and Explore stay blocked every day, and the feed closes itself when the allowed time ends.
 
 ## Build the APK
 

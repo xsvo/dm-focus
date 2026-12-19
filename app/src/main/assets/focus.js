@@ -1033,6 +1033,47 @@
   }
   setInterval(sweepCreate, 500);
 
+  // Settings gear in the inbox header, mirroring the new-message button.
+  function placeGear() {
+    var gear = document.getElementById('dmfocus-gear');
+    if (location.pathname.indexOf('/direct/inbox') !== 0) {
+      if (gear) gear.remove();
+      return;
+    }
+    if (!document.body) return;
+    if (!gear) {
+      gear = document.createElement('button');
+      gear.id = 'dmfocus-gear';
+      gear.setAttribute('aria-label', 'DM Focus settings');
+      gear.style.cssText = 'position:absolute;z-index:1000;width:44px;height:44px;padding:0;border:0;' +
+        'background:none;display:flex;align-items:center;justify-content:center;';
+      gear.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.8" stroke-linecap="round" style="color:#F2F5F8">' +
+        '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1' +
+        'M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>';
+      gear.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        bridge(function (b) { b.openSettings(); });
+      }, true);
+      document.body.appendChild(gear);
+    }
+    // Line up with the compose (new message) icon on the right.
+    var compose = document.querySelector('svg[aria-label="New message"], svg[aria-label="Compose"], svg[aria-label="New Message"]');
+    var top = 12, size = 44;
+    if (compose) {
+      var r = compose.getBoundingClientRect();
+      if (r.height) {
+        top = r.top + r.height / 2 - size / 2 + window.scrollY;
+        gear.style.left = Math.max(4, window.innerWidth - r.right - (size - r.width) / 2) + 'px';
+      }
+    } else {
+      gear.style.left = '8px';
+    }
+    gear.style.top = top + 'px';
+  }
+  setInterval(placeGear, 500);
+
   // Tapping a story button tells the app to open its story editor for the
   // photo you pick next.
   document.addEventListener('click', function (e) {
