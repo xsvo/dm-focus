@@ -16,6 +16,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Reuse downloaded libraries between builds (avoids Maven Central rate limits).
+          cache: gradle
       # GitHub's Ubuntu runners already ship the Android SDK (ANDROID_HOME).
       - name: Build
         run: |
