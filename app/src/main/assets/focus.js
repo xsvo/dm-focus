@@ -1767,7 +1767,35 @@
       }
     }
   }
-  setInterval(function () { try { unclipStoryButtons(); } catch (e) {} }, 400);
+  // The story picture is also stuck to the left edge: centre it.
+  function centreStoryFrame() {
+    if (location.pathname.indexOf('/stories/') !== 0) return;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var media = document.querySelectorAll('video, img');
+    for (var i = 0; i < media.length; i++) {
+      var m = media[i].getBoundingClientRect();
+      if (m.height < vh * 0.5) continue;
+      // Climb to the outermost box that is still just as narrow as the picture.
+      var frame = null;
+      for (var a = media[i].parentElement; a && a !== document.body; a = a.parentElement) {
+        var r = a.getBoundingClientRect();
+        if (r.width > vw - 8) break;
+        if (r.height >= vh * 0.5) frame = a;
+      }
+      if (!frame) continue;
+      if (frame.getAttribute('data-dmf-centred')) return;
+      var fr = frame.getBoundingClientRect();
+      var shift = Math.round((vw - fr.width) / 2 - fr.left);
+      if (fr.width < vw * 0.7 || Math.abs(shift) < 4) return;
+      frame.setAttribute('data-dmf-centred', '1');
+      frame.style.setProperty('transform', 'translateX(' + shift + 'px)', 'important');
+      return;
+    }
+  }
+  setInterval(function () {
+    try { centreStoryFrame(); } catch (e) {}
+    try { unclipStoryButtons(); } catch (e) {}
+  }, 400);
 
   // Create mode: Instagram's own "New post" and "Your story" buttons stay
   // hidden; two big buttons of ours tap them for you.
