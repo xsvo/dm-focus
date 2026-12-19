@@ -59,7 +59,9 @@ public class StoryEditorActivity extends Activity {
     private Uri source;
     private int[] backgrounds;
     private int bgIndex;
-    private int lastFont = 1, lastColor = 0, lastStyle = 1;
+    private int lastFont = 1, lastColor = 0;
+    private boolean lastShadow = true, lastBox = false;
+    private int lastBoxColor = -1, lastBoxAlpha = 230;
     private LinearLayout topBar;
     private TextView hint;
     private LinearLayout sizeRow;
@@ -376,7 +378,11 @@ public class StoryEditorActivity extends Activity {
     private void editText(StoryCanvas.TextItem existing) {
         final int[] font = {existing != null ? indexOf(existing.typeface) : lastFont};
         final int[] color = {existing != null ? indexOfColor(existing.color) : lastColor};
-        final int[] style = {existing != null ? existing.style : lastStyle};
+        final boolean[] shadow = {existing != null ? existing.shadow : lastShadow};
+        final boolean[] boxOn = {existing != null ? existing.box : lastBox};
+        // -1 = automatic (contrasts with the text colour)
+        final int[] boxColor = {existing != null ? existing.boxColorChoice : lastBoxColor};
+        final int[] boxAlpha = {existing != null ? existing.boxAlpha : lastBoxAlpha};
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -441,15 +447,75 @@ public class StoryEditorActivity extends Activity {
         colorScroll.addView(colors);
         box.addView(colorScroll);
 
-        TextView styleBtn = new TextView(this);
-        styleBtn.setTextSize(16);
-        styleBtn.setPadding(dp(4), dp(8), dp(4), dp(8));
-        styleBtn.setText(getString(R.string.story_style, STYLE_NAMES[style[0]]));
-        styleBtn.setOnClickListener(v -> {
-            style[0] = (style[0] + 1) % STYLE_NAMES.length;
-            styleBtn.setText(getString(R.string.story_style, STYLE_NAMES[style[0]]));
+        android.widget.CheckBox shadowBox = new android.widget.CheckBox(this);
+        shadowBox.setText(R.string.story_shadow);
+        shadowBox.setChecked(shadow[0]);
+        shadowBox.setOnCheckedChangeListener((b, on) -> shadow[0] = on);
+        box.addView(shadowBox);
+
+        android.widget.CheckBox backing = new android.widget.CheckBox(this);
+        backing.setText(R.string.story_backing);
+        backing.setChecked(boxOn[0]);
+        box.addView(backing);
+
+        LinearLayout boxOptions = new LinearLayout(this);
+        boxOptions.setOrientation(LinearLayout.VERTICAL);
+        boxOptions.setPadding(dp(8), 0, 0, 0);
+        int[] boxColors = {-1, Color.BLACK, Color.WHITE, 0xFFE0245E, 0xFFFF8A00, 0xFFFFD60A,
+                0xFF34C759, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF6FB5};
+        LinearLayout boxRow = new LinearLayout(this);
+        View[] boxSwatches = new View[boxColors.length];
+        for (int i = 0; i < boxColors.length; i++) {
+            final int c = boxColors[i];
+            final int idx = i;
+            TextView sw = new TextView(this);
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(c == -1 ? 0xFF3A3A3C : c);
+            d.setStroke(dp(2), 0xFF8E8E93);
+            sw.setBackground(d);
+            if (c == -1) {
+                sw.setText("A");
+                sw.setTextColor(Color.WHITE);
+                sw.setGravity(Gravity.CENTER);
+                sw.setTextSize(12);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            lp.setMargins(dp(4), dp(8), dp(4), dp(8));
+            sw.setOnClickListener(v -> {
+                boxColor[0] = c;
+                for (int j = 0; j < boxSwatches.length; j++) {
+                    boxSwatches[j].setScaleX(j == idx ? 1.25f : 1f);
+                    boxSwatches[j].setScaleY(j == idx ? 1.25f : 1f);
+                }
+            });
+            boolean on = c == boxColor[0];
+            sw.setScaleX(on ? 1.25f : 1f);
+            sw.setScaleY(on ? 1.25f : 1f);
+            boxSwatches[i] = sw;
+            boxRow.addView(sw, lp);
+        }
+        HorizontalScrollView boxScroll = new HorizontalScrollView(this);
+        boxScroll.addView(boxRow);
+        boxOptions.addView(boxScroll);
+        TextView alphaLabel = new TextView(this);
+        alphaLabel.setText(R.string.story_box_solid);
+        boxOptions.addView(alphaLabel);
+        android.widget.SeekBar alphaBar = new android.widget.SeekBar(this);
+        alphaBar.setMax(100);
+        alphaBar.setProgress(Math.round((boxAlpha[0] - 60) / 195f * 100));
+        alphaBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean u) { boxAlpha[0] = 60 + Math.round(p * 1.95f); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
         });
-        box.addView(styleBtn);
+        boxOptions.addView(alphaBar);
+        boxOptions.setVisibility(boxOn[0] ? View.VISIBLE : View.GONE);
+        backing.setOnCheckedChangeListener((b, on) -> {
+            boxOn[0] = on;
+            boxOptions.setVisibility(on ? View.VISIBLE : View.GONE);
+        });
+        box.addView(boxOptions);
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(existing == null ? R.string.story_add_text : R.string.story_edit_text)
@@ -466,10 +532,13 @@ public class StoryEditorActivity extends Activity {
                     t.text = text;
                     t.typeface = FONTS[font[0]];
                     t.color = COLORS[color[0]];
-                    t.style = style[0];
-                    // Box style: pick a contrasting box behind the text.
-                    t.boxColor = (t.color == Color.WHITE || Color.luminance(t.color) > 0.5f)
-                            ? 0xE6000000 : 0xF2FFFFFF;
+                    t.shadow = shadow[0];
+                    t.box = boxOn[0];
+                    t.boxColorChoice = boxColor[0];
+                    t.boxAlpha = boxAlpha[0];
+                    // Automatic box colour: dark behind light text, light behind dark text.
+                    t.boxColor = boxColor[0] != -1 ? boxColor[0]
+                            : (Color.luminance(t.color) > 0.5f ? Color.BLACK : Color.WHITE);
                     t.rebuild();
                     if (existing == null) {
                         t.cy = StoryCanvas.H * 0.4f;
@@ -478,7 +547,10 @@ public class StoryEditorActivity extends Activity {
                     select(t);
                     lastFont = font[0];
                     lastColor = color[0];
-                    lastStyle = style[0];
+                    lastShadow = shadow[0];
+                    lastBox = boxOn[0];
+                    lastBoxColor = boxColor[0];
+                    lastBoxAlpha = boxAlpha[0];
                     canvas.invalidate();
                 })
                 .setNegativeButton(android.R.string.cancel, null);

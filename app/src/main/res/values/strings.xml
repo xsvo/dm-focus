@@ -64,4 +64,7 @@
     <string name="story_bg_hue">Colour</string>
     <string name="story_bg_sat">Strength</string>
     <string name="story_bg_bright">Brightness</string>
+    <string name="story_shadow">Soft shadow</string>
+    <string name="story_backing">Backing box (makes text stand out)</string>
+    <string name="story_box_solid">See-through ↔ solid</string>
 </resources>

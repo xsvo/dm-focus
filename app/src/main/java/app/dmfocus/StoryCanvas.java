@@ -43,9 +43,14 @@ class StoryCanvas extends View {
         String text;
         Typeface typeface;
         int color = Color.WHITE;
-        /** 0 = plain, 1 = shadow, 2 = box behind the text. */
-        int style = 1;
+        boolean shadow = true;
+        /** Optional backing box so text stands out over a busy or same-coloured photo. */
+        boolean box = false;
         int boxColor = Color.BLACK;
+        /** 0-255; lower lets the photo show through. */
+        int boxAlpha = 230;
+        /** The user's pick: -1 means automatic. */
+        int boxColorChoice = -1;
         /** Letter size before pinching. Smaller fits more words per line. */
         float fontPx = BASE_TEXT_PX;
         StaticLayout layout;
@@ -55,7 +60,7 @@ class StoryCanvas extends View {
             p.setTypeface(typeface);
             p.setTextSize(fontPx);
             p.setColor(color);
-            if (style == 1) p.setShadowLayer(6f, 0f, 2f, 0x99000000);
+            if (shadow && !box) p.setShadowLayer(6f, 0f, 2f, 0x99000000);
             int width = (int) Math.min(W * 0.85f, Math.ceil(Layout.getDesiredWidth(text, p)) + 2);
             layout = StaticLayout.Builder.obtain(text, 0, text.length(), p, Math.max(width, 10))
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -162,9 +167,9 @@ class StoryCanvas extends View {
             canvas.translate(t.cx, t.cy);
             canvas.rotate(t.rot);
             canvas.scale(t.scale, t.scale);
-            if (t.style == 2) {
+            if (t.box) {
                 Paint box = new Paint(Paint.ANTI_ALIAS_FLAG);
-                box.setColor(t.boxColor);
+                box.setColor((t.boxColor & 0x00FFFFFF) | (t.boxAlpha << 24));
                 canvas.drawRoundRect(new RectF(-t.halfW(), -t.halfH(), t.halfW(), t.halfH()), 24f, 24f, box);
             }
             canvas.translate(-t.layout.getWidth() / 2f, -t.layout.getHeight() / 2f);

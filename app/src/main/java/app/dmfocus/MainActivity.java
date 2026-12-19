@@ -89,6 +89,8 @@ public class MainActivity extends Activity {
     private TextView categoryHeader;
     private ImageButton categoryButton;
     private CategoryStore store;
+    /** True while the page is showing a category's chats (drawn in the page). */
+    private volatile boolean jsCategoryOpen;
     private FeedSettings feed;
     private ImageButton feedButton;
     /** Selected category tab, or null for "All". */
@@ -219,7 +221,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (currentTab != null) {
+        if (jsCategoryOpen) {
+            jsCategoryOpen = false;
+            webView.evaluateJavascript("window.__dmfCloseCategory && window.__dmfCloseCategory()", null);
+        } else if (currentTab != null) {
             selectTab(null);
         } else if (webView.canGoBack()) {
             webView.goBack();
@@ -426,6 +431,14 @@ public class MainActivity extends Activity {
                 o.put("name", c);
                 o.put("count", store.inCategory(c).size());
                 o.put("unread", store.unreadCount(c));
+                JSONArray names = new JSONArray();
+                for (CategoryStore.Chat chat : store.inCategory(c)) {
+                    JSONObject n = new JSONObject();
+                    n.put("name", chat.name);
+                    n.put("id", chat.id.startsWith("name:") ? "" : chat.id);
+                    names.put(n);
+                }
+                o.put("chats", names);
                 list.put(o);
             }
         } catch (JSONException ignored) {
@@ -941,6 +954,11 @@ public class MainActivity extends Activity {
                 currentChatName = name == null ? "" : name.trim();
                 store.seen(id, currentChatName);
             });
+        }
+
+        @JavascriptInterface
+        public void categoryView(boolean open) {
+            jsCategoryOpen = open;
         }
 
         @JavascriptInterface

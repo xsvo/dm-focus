@@ -783,6 +783,7 @@
   var scanning = false;
   var lastRenderSig = '';
   var notesData = [];
+  var openFolder = null;   // name of the category being shown, or null
 
   function onInbox() { return location.pathname.indexOf('/direct/inbox') === 0; }
 
@@ -1076,10 +1077,51 @@
     });
   }
 
+  function folderChats(name) {
+    for (var i = 0; i < folders.length; i++) if (folders[i].name === name) return folders[i].chats || [];
+    return [];
+  }
+
+  function renderFolderPage(o) {
+    var data = tabData();
+    var all = inboxData.Primary ? inboxData.Primary.rows : data.rows;
+    var rows = folderChats(openFolder).map(function (c) {
+      return all[c.name] || { name: c.name, preview: '', time: '', imgs: [], unread: false, y: 1e9, id: c.id };
+    }).sort(function (a, b) {
+      if (!!a.unread !== !!b.unread) return a.unread ? -1 : 1;
+      return a.y - b.y;
+    });
+    var sig = JSON.stringify(['folder', openFolder, rows]);
+    if (sig === lastRenderSig) return;
+    lastRenderSig = sig;
+    var list = o.querySelector('#dmf-list');
+    list.innerHTML =
+      '<div class="dmf-back" style="display:flex;align-items:center;gap:10px;padding:14px 16px;font-weight:700;font-size:20px">' +
+      '<span style="font-size:26px">\u2039</span>' + esc(openFolder) + '</div>' +
+      (rows.length ? rows.map(rowHtml).join('') :
+        '<div style="padding:40px 24px;text-align:center;color:#A8B3BD">No chats here yet. Hold a chat in your inbox to move it here.</div>');
+    list.scrollTop = 0;
+  }
+
+  function showFolder(name) {
+    openFolder = name;
+    lastRenderSig = '';
+    bridge(function (b) { b.categoryView(!!name); });
+    renderInbox();
+  }
+
+  window.__dmfCloseCategory = function () { showFolder(null); };
+
   function renderInbox() {
     if (!onInbox()) return;
     var o = ensureOverlay();
     if (!o) return;
+    var chrome = ['#dmf-tabs', '#dmf-search'];
+    chrome.forEach(function (sel) { var e = o.querySelector(sel); if (e) e.style.display = openFolder ? 'none' : ''; });
+    if (openFolder) {
+      if (!folders.some(function (f) { return f.name === openFolder; })) { openFolder = null; }
+      else { renderFolderPage(o); return; }
+    }
     var u = usernameFromHeader() || rememberedUser;
     var userEl = o.querySelector('#dmf-user');
     if (u && userEl.textContent !== u + ' \u2304') userEl.textContent = u + ' \u2304';
@@ -1138,7 +1180,10 @@
   }
 
   function openRow(name) {
-    var r = tabData().rows[name];
+    var r = tabData().rows[name] || (inboxData.Primary && inboxData.Primary.rows[name]);
+    if (!r && openFolder) {
+      folderChats(openFolder).forEach(function (c) { if (c.name === name && c.id) r = { id: c.id, y: 0 }; });
+    }
     try { sessionStorage.setItem('dmfLastRow', JSON.stringify({ name: name, t: Date.now() })); } catch (e) {}
     var ig = findIgRowByName(name);
     if (ig) { ig.click(); return; }
@@ -1186,8 +1231,9 @@
       if (held) { held = false; return; }
       var row = e.target.closest('.dmf-row');
       if (row) { openRow(row.getAttribute('data-name')); return; }
+      if (e.target.closest('.dmf-back')) { showFolder(null); return; }
       var f = e.target.closest('.dmf-folder');
-      if (f) { bridge(function (b) { b.openCategory(f.getAttribute('data-name')); }); return; }
+      if (f) { showFolder(f.getAttribute('data-name')); return; }
       if (e.target.closest('.dmf-newcat')) { bridge(function (b) { b.newCategory(); }); return; }
       var n = e.target.closest('.dmf-note');
       if (n) {
@@ -1219,6 +1265,7 @@
   var scrapeQueued = false;
   function inboxTick() {
     var now = onInbox();
+    if (!now && openFolder) { openFolder = null; bridge(function (b) { b.categoryView(false); }); }
     if (now && !lastInbox) {
       searchMode = false;
       // Arrived at the inbox: draw from memory straight away, then refresh.
