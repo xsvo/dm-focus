@@ -62,6 +62,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
 
     static final String HOME = "https://www.instagram.com/direct/inbox/";
+    static final String CREATE_URL = "https://www.instagram.com/?dmfocus_create=1";
     static final String FOLLOWING_FEED = "https://www.instagram.com/?variant=following";
     private static final int FILE_CHOOSER_REQUEST = 1001;
 
@@ -345,14 +346,14 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** Tap Instagram's own "New post" button, opening the profile first if it isn't on screen. */
+    /**
+     * Instagram's mobile site only offers "New post" and "Your story" on the
+     * home page. Open it in create mode: the page hides everything except
+     * those two buttons, then goes back to the inbox once you're done.
+     */
     private void openCreate() {
-        webView.evaluateJavascript("window.__dmFocusCreate ? window.__dmFocusCreate() : false", value -> {
-            if (!"true".equals(value)) {
-                prefs.edit().putBoolean("pendingCreate", true).apply();
-                openProfile();
-            }
-        });
+        if (currentTab != null) selectTab(null);
+        webView.loadUrl(CREATE_URL);
     }
 
     private String cookie(String name) {
@@ -735,6 +736,9 @@ public class MainActivity extends Activity {
                 && feed.allowedNow()) {
             return false; // the following-only feed, on an allowed day
         }
+        if (path.equals("/") && uri.getQueryParameter("dmfocus_create") != null) {
+            return false; // create mode: feed hidden, only post/story buttons shown
+        }
         return BLOCKED_PATH.matcher(path).find();
     }
 
@@ -785,12 +789,6 @@ public class MainActivity extends Activity {
             // The script guards itself, so running it twice is harmless.
             if (url != null && isInstagramHost(Uri.parse(url).getHost())) {
                 view.evaluateJavascript(focusScript, null);
-                if (prefs.getBoolean("pendingCreate", false)) {
-                    prefs.edit().putBoolean("pendingCreate", false).apply();
-                    // Give Instagram's app a moment to draw its nav bar.
-                    view.postDelayed(() -> view.evaluateJavascript(
-                            "window.__dmFocusCreate && window.__dmFocusCreate()", null), 2500);
-                }
             }
         }
     }

@@ -24,8 +24,27 @@
     return (p === '/' || p === '') && /(^|[?&])variant=following(&|$)/.test(search || '');
   }
 
+  // ------------------------------------------------------------ create mode
+  // Posting lives on Instagram's home page, so the app opens "/" in a mode
+  // where everything is invisible except the New post and Your story buttons.
+  var CREATE_KEY = 'dmfCreateUntil';
+
+  function inCreateMode() {
+    try { return Date.now() < +(sessionStorage.getItem(CREATE_KEY) || 0); } catch (e) { return false; }
+  }
+
+  function endCreateMode() {
+    try { sessionStorage.removeItem(CREATE_KEY); } catch (e) {}
+    document.documentElement && document.documentElement.classList.remove('dmfocus-create');
+  }
+
+  if (/(^|[?&])dmfocus_create=1/.test(location.search)) {
+    try { sessionStorage.setItem(CREATE_KEY, String(Date.now() + 10 * 60 * 1000)); } catch (e) {}
+  }
+
   function isBlocked(p, search) {
     if (isFollowingFeed(p, search) && feedAllowed()) return false;
+    if ((p === '/' || p === '') && inCreateMode()) return false;
     return p === '/' || p === '' ||
       /^\/reels\/?$/.test(p) ||
       (/^\/explore(\/|$)/.test(p) && !/^\/explore\/search/.test(p)) ||
@@ -57,6 +76,15 @@
     if (p === lastPath && q === lastSearch) return;
     var prev = lastPath;
     lastSearch = q;
+
+    if ((p === '/' || p === '') && /^\/create\//.test(prev) && inCreateMode()) {
+      // Finished (or cancelled) a post: back to the DMs.
+      endCreateMode();
+      lastPath = HOME;
+      location.replace(HOME);
+      return;
+    }
+    if (p.indexOf('/direct/') === 0 && inCreateMode()) endCreateMode();
 
     if (isBlocked(p, q)) {
       notify();
@@ -373,6 +401,13 @@
     'a[href^="/explore/tags/"], a[href^="/explore/locations/"]' +
     '{ display: none !important; }' +
     // Keep a single reel from scrolling into the next one.
+    // Create mode: hide the whole page, then show only the kept buttons.
+    'html.dmfocus-create body * { visibility: hidden !important; }' +
+    'html.dmfocus-create .dmfocus-keep, html.dmfocus-create .dmfocus-keep *,' +
+    'html.dmfocus-create [role="dialog"], html.dmfocus-create [role="dialog"] *,' +
+    'html.dmfocus-create #dmfocus-create-hint, html.dmfocus-create #dmfocus-create-hint *' +
+    '{ visibility: visible !important; }' +
+    'html.dmfocus-create main article { display: none !important; }' +
     'html.dmfocus-reel, html.dmfocus-reel body { overscroll-behavior: none !important; }' +
     // The inbox's back arrow only leads to the (blocked) home feed.
     'html.dmfocus-inbox :is(a, button, [role="button"]):has(svg[aria-label="Back"]),' +
@@ -487,6 +522,15 @@
   }
 
   function sweepChrome() {
+    if (inCreateMode() && (location.pathname === '/' || location.pathname === '')) {
+      // The + button may live in Instagram's bottom nav: leave it reachable.
+      var shown = document.querySelectorAll('[data-dmfocus-chrome]');
+      for (var s0 = 0; s0 < shown.length; s0++) {
+        shown[s0].removeAttribute('data-dmfocus-chrome');
+        shown[s0].style.removeProperty('display');
+      }
+      return;
+    }
     var h = window.innerHeight;
     var links = document.querySelectorAll('a[href="/direct/inbox/"], a[href^="/direct/inbox"]');
     for (var i = 0; i < links.length; i++) {
@@ -505,18 +549,55 @@
   }
   setInterval(sweepChrome, 1000);
 
-  // Used by the app's "New post" button: taps Instagram's own create button.
-  window.__dmFocusCreate = function () {
-    var labels = ['New post', 'Create', 'New story', 'Add to story'];
-    for (var i = 0; i < labels.length; i++) {
-      var el = document.querySelector('[aria-label="' + labels[i] + '"]');
-      if (!el) continue;
-      var target = el.closest('a, button, [role="button"], [role="link"]') || el;
-      target.click();
-      return true;
+  // Create mode: keep Instagram's own "New post" and "Your story" buttons.
+  var CREATE_LABELS = /^(New post|Create|New story|Add to story|Your story|Add story)$/i;
+
+  function keep(el) {
+    var t = el.closest('a, button, [role="button"], [role="link"], li') || el;
+    t.classList.add('dmfocus-keep');
+    return t;
+  }
+
+  function sweepCreate() {
+    var root = document.documentElement;
+    var active = inCreateMode() && (location.pathname === '/' || location.pathname === '');
+    if (!root) return;
+    root.classList.toggle('dmfocus-create', active);
+    if (!active) {
+      var hint0 = document.getElementById('dmfocus-create-hint');
+      if (hint0) hint0.remove();
+      return;
     }
-    return false;
-  };
+    var found = 0;
+    var labelled = document.querySelectorAll('[aria-label]');
+    for (var i = 0; i < labelled.length; i++) {
+      if (CREATE_LABELS.test((labelled[i].getAttribute('aria-label') || '').trim())) { keep(labelled[i]); found++; }
+    }
+    var leaves = document.querySelectorAll('span, div');
+    for (var j = 0; j < leaves.length; j++) {
+      if (leaves[j].children.length) continue;
+      if (CREATE_LABELS.test((leaves[j].textContent || '').trim())) {
+        var item = keep(leaves[j]);
+        // "Your story" is a label under your picture: keep the whole tray item.
+        if (item === leaves[j] && leaves[j].parentElement) keep(leaves[j].parentElement);
+        found++;
+      }
+    }
+    var hint = document.getElementById('dmfocus-create-hint');
+    if (!hint && document.body) {
+      hint = document.createElement('div');
+      hint.id = 'dmfocus-create-hint';
+      hint.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:16px 20px;' +
+        'background:#0C1014;color:#F2F5F8;font:15px sans-serif;text-align:center;z-index:2147483647';
+      document.body.appendChild(hint);
+    }
+    if (hint) {
+      hint.textContent = found
+        ? 'Tap + to post a photo, or your picture ("Your story") to add a story.'
+        : 'Loading Instagram\u2019s create buttons\u2026';
+    }
+  }
+  setInterval(sweepCreate, 500);
 
   addStyle();
   document.addEventListener('DOMContentLoaded', addStyle);
