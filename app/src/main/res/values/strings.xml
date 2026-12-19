@@ -20,8 +20,8 @@
     <string name="chat_name_message">Type the name exactly as it shows in your inbox, so it can be sorted there.</string>
     <string name="chat_name_hint">Name in your inbox</string>
     <string name="cat_rename">Rename</string>
-    <string name="cat_left">Move left</string>
-    <string name="cat_right">Move right</string>
+    <string name="cat_left">Move up</string>
+    <string name="cat_right">Move down</string>
     <string name="cat_delete">Delete</string>
     <string name="cat_delete_confirm">Delete %1$s?</string>
     <string name="cat_delete_message">Its chats go back to All. Nothing in Instagram changes.</string>
