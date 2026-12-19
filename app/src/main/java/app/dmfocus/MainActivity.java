@@ -926,7 +926,61 @@ public class MainActivity extends Activity {
      * picture (works for videos too), open it in the story editor, then hand
      * the finished story to Instagram's story upload.
      */
-    private void captureForRepost(float left, float top, float width, float height, String author) {
+    private void captureForRepost(float left, float top, float width, float height,
+                                  String author, String videoUrl) {
+        if (videoUrl == null || videoUrl.isEmpty()) {
+            capturePicture(left, top, width, height, author);
+            return;
+        }
+        float d = getResources().getDisplayMetrics().density;
+        EditText label = new EditText(this);
+        label.setSingleLine(true);
+        label.setHint(R.string.repost_label_hint);
+        label.setText(author == null || author.isEmpty() ? "" : "@" + author);
+        FrameLayout box = new FrameLayout(this);
+        int pad = Math.round(20 * d);
+        box.setPadding(pad, Math.round(8 * d), pad, 0);
+        box.addView(label);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.repost_title)
+                .setMessage(R.string.repost_message)
+                .setView(box)
+                .setPositiveButton(R.string.repost_video, (dd, w) ->
+                        makeReelStory(videoUrl, label.getText().toString()))
+                .setNeutralButton(R.string.repost_picture, (dd, w) -> {
+                    String t = label.getText().toString().trim();
+                    if (t.startsWith("@")) t = t.substring(1);
+                    String credit = t;
+                    // Let the dialog close before copying the screen.
+                    webView.postDelayed(() -> capturePicture(left, top, width, height, credit), 350);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void makeReelStory(String videoUrl, String label) {
+        AlertDialog wait = new AlertDialog.Builder(this)
+                .setMessage(R.string.repost_making_video)
+                .setCancelable(false)
+                .show();
+        ReelStory.make(this, videoUrl, label, new ReelStory.Callback() {
+            @Override public void done(java.io.File video) {
+                wait.dismiss();
+                pendingStory = StoryFileProvider.uriFor(video);
+                pendingStoryAt = System.currentTimeMillis();
+                Toast.makeText(MainActivity.this, R.string.repost_posting, Toast.LENGTH_SHORT).show();
+                if (currentTab != null) selectTab(null);
+                webView.loadUrl(CREATE_URL + "&dmf_autostory=1");
+            }
+
+            @Override public void failed() {
+                wait.dismiss();
+                Toast.makeText(MainActivity.this, R.string.repost_video_failed, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void capturePicture(float left, float top, float width, float height, String author) {
         float d = getResources().getDisplayMetrics().density;
         int[] loc = new int[2];
         webView.getLocationInWindow(loc);
@@ -1095,8 +1149,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void repostToStory(float left, float top, float width, float height, String author) {
-            runOnUiThread(() -> captureForRepost(left, top, width, height, author));
+        public void repostToStory(float left, float top, float width, float height,
+                                  String author, String videoUrl) {
+            runOnUiThread(() -> captureForRepost(left, top, width, height, author, videoUrl));
         }
 
         @JavascriptInterface

@@ -10,8 +10,8 @@ android {
         applicationId "app.dmfocus"
         minSdk 26
         targetSdk 35
-        versionCode 36
-        versionName "4.5"
+        versionCode 37
+        versionName "4.6"
     }
 
     buildTypes {
@@ -23,6 +23,11 @@ android {
         }
     }
 
+    lint {
+        // Media3's editing APIs are marked "unstable"; that's fine for us.
+        disable "UnsafeOptInUsageError"
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -31,4 +36,8 @@ android {
 
 dependencies {
     implementation "androidx.webkit:webkit:1.12.1"
+    // Turns a shared reel into a story video with an @name on top.
+    implementation "androidx.media3:media3-transformer:1.5.1"
+    implementation "androidx.media3:media3-effect:1.5.1"
+    implementation "androidx.media3:media3-common:1.5.1"
 }

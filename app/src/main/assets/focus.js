@@ -1959,14 +1959,72 @@
       var media = null, scope = ctx;
       for (var n = 0; scope && n < 15 && !media; n++, scope = scope.parentElement) media = biggestMedia(scope);
       if (!media) media = biggestMedia(document);
-      if (!media) { bridge(function (b) { b.repostToStory(0, 0, 0, 0, ''); }); return; }
-      var r = media.getBoundingClientRect();
-      var vw = window.innerWidth, vh = window.innerHeight;
-      var left = Math.max(r.left, 0), top = Math.max(r.top, 0);
-      var w = Math.min(r.right, vw) - left, h = Math.min(r.bottom, vh) - top;
-      var author = postAuthor(media);
-      bridge(function (b) { b.repostToStory(left, top, w, h, author); });
+      var left = 0, top = 0, w = 0, h = 0, author = '';
+      if (media) {
+        var r = media.getBoundingClientRect();
+        var vw = window.innerWidth, vh = window.innerHeight;
+        left = Math.max(r.left, 0); top = Math.max(r.top, 0);
+        w = Math.min(r.right, vw) - left; h = Math.min(r.bottom, vh) - top;
+        author = postAuthor(media);
+      }
+      // Ask Instagram for the post's video file, so a reel can go up as a video.
+      mediaInfo(mediaIdNear(ctx || media), function (info) {
+        var a = (info && info.author) || author;
+        var v = (info && info.video) || '';
+        bridge(function (b) { b.repostToStory(left, top, w, h, a, v); });
+      });
     }, 600);
+  }
+
+  // Instagram's short post codes (/reel/CODE/) are the post's number written
+  // in a 64-letter alphabet.
+  function codeToId(code) {
+    if (typeof BigInt === 'undefined') return '';
+    var abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    var n = BigInt(0);
+    code = code.slice(0, 11);
+    for (var i = 0; i < code.length; i++) {
+      var k = abc.indexOf(code[i]);
+      if (k < 0) return '';
+      n = n * BigInt(64) + BigInt(k);
+    }
+    return n.toString();
+  }
+
+  function mediaIdNear(el) {
+    var re = /\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/;
+    var m = re.exec(location.pathname);
+    if (m) return codeToId(m[1]);
+    var st = /^\/stories\/[^\/]+\/(\d+)/.exec(location.pathname);
+    if (st) return st[1];
+    for (var s2 = el, n = 0; s2 && n < 15; s2 = s2.parentElement, n++) {
+      var links = s2.querySelectorAll ? s2.querySelectorAll('a[href*="/reel/"], a[href*="/p/"]') : [];
+      for (var i = 0; i < links.length; i++) {
+        var lm = re.exec(links[i].getAttribute('href') || '');
+        if (lm) return codeToId(lm[1]);
+      }
+    }
+    return '';
+  }
+
+  function mediaInfo(id, cb) {
+    if (!id || !window.fetch) { cb(null); return; }
+    var done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; cb(null); } }, 6000);
+    fetch('/api/v1/media/' + id + '/info/', { credentials: 'include', headers: {
+      'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (j) {
+        var it = j && j.items && j.items[0];
+        if (it && it.carousel_media && it.carousel_media.length && !it.video_versions) it = it.carousel_media[0];
+        var info = null;
+        if (it) {
+          var vv = it.video_versions || [];
+          info = { video: vv.length ? vv[0].url : '', author: (j.items[0].user && j.items[0].user.username) || '' };
+        }
+        if (!done) { done = true; clearTimeout(timer); cb(info); }
+      })
+      .catch(function () { if (!done) { done = true; clearTimeout(timer); cb(null); } });
   }
 
   function sweepRepost() {
