@@ -60,6 +60,18 @@
     try { if (window.DMFocus) window.DMFocus.blocked(); } catch (e) {}
   }
 
+  // On the home page ("/"), everything is invisible unless it's the allowed
+  // following feed. Set synchronously on every URL change so the feed never
+  // gets a single frame on screen.
+  function guardHome() {
+    var root = document.documentElement;
+    if (!root) return;
+    var home = location.pathname === '/' || location.pathname === '';
+    root.classList.toggle('dmfocus-create',
+      home && !(isFollowingFeed(location.pathname, location.search) && feedAllowed()));
+  }
+  guardHome();
+
   // Block before the page renders when a blocked URL is loaded directly.
   if (isBlocked(location.pathname, location.search)) {
     location.replace(HOME);
@@ -77,8 +89,8 @@
     var prev = lastPath;
     lastSearch = q;
 
-    if ((p === '/' || p === '') && /^\/create\//.test(prev) && inCreateMode()) {
-      // Finished (or cancelled) a post: back to the DMs.
+    if ((p === '/' || p === '') && prev !== '/' && prev !== '' && inCreateMode()) {
+      // Finished or backed out of a post/story: straight back to the DMs.
       endCreateMode();
       lastPath = HOME;
       location.replace(HOME);
@@ -414,6 +426,7 @@
   function startObserver() {
     if (!document.body) { setTimeout(startObserver, 50); return; }
     new MutationObserver(function (muts) {
+      guardHome();
       if (location.pathname.indexOf('/direct/inbox') !== 0) return;
       for (var i = 0; i < muts.length; i++) {
         var t = muts[i].target;
@@ -748,11 +761,12 @@
     var orig = history[name];
     history[name] = function () {
       var r = orig.apply(this, arguments);
+      guardHome();
       setTimeout(check, 0);
       return r;
     };
   });
-  window.addEventListener('popstate', function () { setTimeout(check, 0); });
+  window.addEventListener('popstate', function () { guardHome(); setTimeout(check, 0); });
   setInterval(check, 500);
 
   // Hide links into the feeds. Matching on link targets rather than class
@@ -925,9 +939,9 @@
 
   function sweepCreate() {
     var root = document.documentElement;
-    var active = inCreateMode() && (location.pathname === '/' || location.pathname === '');
     if (!root) return;
-    root.classList.toggle('dmfocus-create', active);
+    guardHome();
+    var active = inCreateMode() && (location.pathname === '/' || location.pathname === '');
     if (!active) {
       var hint0 = document.getElementById('dmfocus-create-hint');
       if (hint0) hint0.remove();
