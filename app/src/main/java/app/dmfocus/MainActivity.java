@@ -956,6 +956,17 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** A sorted chat showed up under a new name (matched by its id). */
+        @JavascriptInterface
+        public void chatRenamed(String id, String name, String oldName) {
+            runOnUiThread(() -> {
+                if (id == null || name == null || name.trim().isEmpty()) return;
+                store.seen(id, name.trim());
+                pushHidden();
+                pushCategories();
+            });
+        }
+
         @JavascriptInterface
         public void categoryView(boolean open) {
             jsCategoryOpen = open;

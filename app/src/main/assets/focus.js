@@ -148,6 +148,7 @@
         var last = JSON.parse(sessionStorage.getItem('dmfLastRow') || 'null');
         if (last && Date.now() - last.t < 15000) name = last.name;
       } catch (e) {}
+      if (name) learnId(name, m[1]);
       bridge(function (b) { b.chatOpened(m[1], name); });
     }
   }
@@ -913,6 +914,12 @@
       }
       data.rows[name] = entry;
       if (seen) seen[name] = true;
+      // Same chat under another name (renamed, or misread earlier): keep this one.
+      if (entry.id) {
+        Object.keys(data.rows).forEach(function (k) {
+          if (k !== name && data.rows[k].id === entry.id) { delete data.rows[k]; changed = true; }
+        });
+      }
       // Drop stale copies whose "name" had the message glued onto it.
       Object.keys(data.rows).forEach(function (k) {
         if (k !== name && k.indexOf(name) === 0 && k.length > name.length) { delete data.rows[k]; changed = true; }
@@ -1121,6 +1128,46 @@
     });
   }
 
+  /** Remember a chat's permanent id (from its /direct/t/ID link) for its row. */
+  function learnId(name, id) {
+    var changed = false;
+    Object.keys(inboxData).forEach(function (tab) {
+      var rows = inboxData[tab].rows || {};
+      Object.keys(rows).forEach(function (k) {
+        if (rows[k].id === id && k !== name) { delete rows[k]; changed = true; }
+      });
+      if (rows[name] && rows[name].id !== id) { rows[name].id = id; changed = true; }
+    });
+    if (changed) saveInbox();
+  }
+
+  /** Which folder a row belongs to: by chat id first, display name as a fallback. */
+  function folderOf(r) {
+    for (var i = 0; i < folders.length; i++) {
+      var chats = folders[i].chats || [];
+      for (var j = 0; j < chats.length; j++) {
+        if ((chats[j].id && r.id && chats[j].id === r.id) || chats[j].name === r.name) return folders[i];
+      }
+    }
+    return null;
+  }
+
+  // When a sorted chat is renamed, its id still matches: tell the app the new name.
+  function syncRenames(rows) {
+    folders.forEach(function (f) {
+      (f.chats || []).forEach(function (c) {
+        if (!c.id) return;
+        rows.forEach(function (r) {
+          if (r.id === c.id && r.name !== c.name) {
+            var oldName = c.name;
+            c.name = r.name;
+            bridge(function (b) { b.chatRenamed(r.id, r.name, oldName); });
+          }
+        });
+      });
+    });
+  }
+
   function folderChats(name) {
     for (var i = 0; i < folders.length; i++) if (folders[i].name === name) return folders[i].chats || [];
     return [];
@@ -1129,8 +1176,10 @@
   function renderFolderPage(o) {
     var data = tabData();
     var all = inboxData.Primary ? inboxData.Primary.rows : data.rows;
+    var byId = {};
+    Object.keys(all).forEach(function (k) { if (all[k].id) byId[all[k].id] = all[k]; });
     var rows = folderChats(openFolder).map(function (c) {
-      return all[c.name] || { name: c.name, preview: '', time: '', imgs: [], unread: false, y: 1e9, id: c.id };
+      return (c.id && byId[c.id]) || all[c.name] || { name: c.name, preview: '', time: '', imgs: [], unread: false, y: 1e9, id: c.id };
     }).sort(function (a, b) {
       if (!!a.unread !== !!b.unread) return a.unread ? -1 : 1;
       return a.y - b.y;
@@ -1173,9 +1222,10 @@
 
     var rows = sortedRows();
     var unread = [], read = [];
+    syncRenames(rows);
     rows.forEach(function (r) {
       if (r.unread) unread.push(r);
-      else if (!hidden[r.name]) read.push(r);
+      else if (!folderOf(r)) read.push(r);
     });
     var sig = JSON.stringify([inboxTab, rows, folders, notesData, hideNotes(),
       rows.length ? 0 : [Date.now() - tabSwitchAt > 3500, igEmptyText()]]);
