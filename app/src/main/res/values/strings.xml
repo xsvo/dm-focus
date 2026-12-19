@@ -45,4 +45,15 @@
         <item>Friday</item><item>Saturday</item><item>Sunday</item>
     </string-array>
     <string name="react_failed">Couldn\'t find Instagram\'s react button for that message. Send me a screenshot of what tapping a message shows.</string>
+    <string name="story_skip">Skip</string>
+    <string name="story_bg">Background</string>
+    <string name="story_done">Next</string>
+    <string name="story_hint">Drag to move · pinch to resize · twist to rotate · tap text to edit · drag text to the bin to delete</string>
+    <string name="story_load_failed">Couldn\'t open that photo in the editor, so it goes to Instagram as it is.</string>
+    <string name="story_text_hint">Type something</string>
+    <string name="story_style">Style: %1$s (tap to change)</string>
+    <string name="story_add_text">Add text</string>
+    <string name="story_edit_text">Edit text</string>
+    <string name="story_delete_text">Delete</string>
+    <string name="story_save_failed">Couldn\'t save the story image. Try again.</string>
 </resources>

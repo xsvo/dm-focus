@@ -65,6 +65,10 @@ public class MainActivity extends Activity {
     static final String CREATE_URL = "https://www.instagram.com/?dmfocus_create=1";
     static final String FOLLOWING_FEED = "https://www.instagram.com/?variant=following";
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int STORY_PICK_REQUEST = 1002;
+    private static final int STORY_EDIT_REQUEST = 1003;
+    /** When the story button was last tapped; the next file picker opens the story editor. */
+    private long storyRequestedAt;
 
     // Paths that are feeds. Everything else on instagram.com is allowed.
     private static final Pattern BLOCKED_PATH = Pattern.compile(
@@ -851,6 +855,20 @@ public class MainActivity extends Activity {
                                          FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
+            if (System.currentTimeMillis() - storyRequestedAt < 20000) {
+                storyRequestedAt = 0;
+                // Story: pick a photo or video; photos go through our editor.
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+                try {
+                    startActivityForResult(pick, STORY_PICK_REQUEST);
+                    return true;
+                } catch (ActivityNotFoundException ignored) {
+                    // fall through to Instagram's own picker
+                }
+            }
             try {
                 startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
             } catch (ActivityNotFoundException e) {
@@ -863,6 +881,29 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == STORY_PICK_REQUEST && fileCallback != null) {
+            Uri picked = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            if (picked == null) {
+                fileCallback.onReceiveValue(null);
+                fileCallback = null;
+                return;
+            }
+            String type = getContentResolver().getType(picked);
+            if (type != null && type.startsWith("video/")) {
+                fileCallback.onReceiveValue(new Uri[]{picked});
+                fileCallback = null;
+                return;
+            }
+            startActivityForResult(new Intent(this, StoryEditorActivity.class).setData(picked),
+                    STORY_EDIT_REQUEST);
+            return;
+        }
+        if (requestCode == STORY_EDIT_REQUEST && fileCallback != null) {
+            Uri out = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            fileCallback.onReceiveValue(out != null ? new Uri[]{out} : null);
+            fileCallback = null;
+            return;
+        }
         if (requestCode == FILE_CHOOSER_REQUEST && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
             fileCallback = null;
@@ -915,6 +956,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void newCategory() {
             runOnUiThread(() -> MainActivity.this.newCategory(null));
+        }
+
+        @JavascriptInterface
+        public void storyRequested() {
+            storyRequestedAt = System.currentTimeMillis();
         }
 
         @JavascriptInterface

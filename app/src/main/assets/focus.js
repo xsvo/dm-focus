@@ -978,6 +978,20 @@
   }
   setInterval(sweepCreate, 500);
 
+  // Tapping a story button tells the app to open its story editor for the
+  // photo you pick next.
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('[aria-label], .dmfocus-keep, [role="button"], button, a');
+    if (!el) return;
+    var label = (el.getAttribute('aria-label') || '') + ' ' + (el.innerText || '').slice(0, 40);
+    var svg = el.querySelector && el.querySelector('svg[aria-label]');
+    if (svg) label += ' ' + svg.getAttribute('aria-label');
+    var storyButton = inCreateMode() && /\b(your story|add to story|new story|add story|story)\b/i.test(label);
+    if (storyButton || /^\/create\/story/.test(location.pathname)) {
+      bridge(function (b) { b.storyRequested(); });
+    }
+  }, true);
+
   addStyle();
   document.addEventListener('DOMContentLoaded', addStyle);
   setInterval(function () { addStyle(); markReel(); }, 1000);

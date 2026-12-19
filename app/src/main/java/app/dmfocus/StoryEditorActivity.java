@@ -1,0 +1,356 @@
+package app.dmfocus;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * A simple story editor: move, size and rotate the photo, pick a background
+ * colour, and add text in several fonts. Returns a 1080x1920 JPEG.
+ */
+public class StoryEditorActivity extends Activity {
+
+    static final String EXTRA_SKIPPED = "skipped";
+
+    /** Font families built into Android, so nothing needs bundling. */
+    static final String[] FONT_NAMES = {"Classic", "Modern", "Strong", "Light", "Condensed",
+            "Serif", "Typewriter", "Casual", "Script", "Small caps"};
+    static final Typeface[] FONTS = {
+            Typeface.create("sans-serif", Typeface.NORMAL),
+            Typeface.create("sans-serif-medium", Typeface.NORMAL),
+            Typeface.create("sans-serif-black", Typeface.NORMAL),
+            Typeface.create("sans-serif-light", Typeface.NORMAL),
+            Typeface.create("sans-serif-condensed", Typeface.BOLD),
+            Typeface.create("serif", Typeface.BOLD),
+            Typeface.create("monospace", Typeface.NORMAL),
+            Typeface.create("casual", Typeface.NORMAL),
+            Typeface.create("cursive", Typeface.BOLD),
+            Typeface.create("sans-serif-smallcaps", Typeface.NORMAL),
+    };
+    static final int[] COLORS = {Color.WHITE, Color.BLACK, 0xFFE0245E, 0xFFFF8A00, 0xFFFFD60A,
+            0xFF34C759, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF6FB5, 0xFF8E8E93};
+    static final String[] STYLE_NAMES = {"Plain", "Shadow", "Box"};
+
+    private StoryCanvas canvas;
+    private Uri source;
+    private int[] backgrounds;
+    private int bgIndex;
+    private int lastFont = 1, lastColor = 0, lastStyle = 1;
+    private LinearLayout topBar;
+    private TextView hint;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        source = getIntent().getData();
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        canvas = new StoryCanvas(this);
+        root.addView(canvas, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        topBar.addView(pill("\u2715", v -> { setResult(RESULT_CANCELED); finish(); }));
+        topBar.addView(pill(getString(R.string.story_skip), v -> skip()));
+        View spacer = new View(this);
+        topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        topBar.addView(pill(getString(R.string.story_bg), v -> nextBackground()));
+        topBar.addView(pill("Aa", v -> editText(null)));
+        TextView done = pill(getString(R.string.story_done), v -> finishStory());
+        ((GradientDrawable) done.getBackground()).setColor(0xFF0A84FF);
+        topBar.addView(done);
+        root.addView(topBar, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        hint = new TextView(this);
+        hint.setText(R.string.story_hint);
+        hint.setTextColor(0xCCFFFFFF);
+        hint.setTextSize(13);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(dp(16), dp(8), dp(16), dp(16));
+        root.addView(hint, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets b = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(b.left, b.top, b.right, b.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+
+        canvas.setListener(new StoryCanvas.Listener() {
+            @Override public void onTapText(StoryCanvas.TextItem item) { editText(item); }
+            @Override public void onDragging(boolean dragging, boolean overBin) {
+                topBar.setVisibility(dragging ? View.INVISIBLE : View.VISIBLE);
+                hint.setVisibility(dragging ? View.INVISIBLE : View.VISIBLE);
+            }
+        });
+
+        Bitmap photo = load(source);
+        if (photo == null) {
+            Toast.makeText(this, R.string.story_load_failed, Toast.LENGTH_LONG).show();
+            skip();
+            return;
+        }
+        canvas.setPhoto(photo);
+        int avg = average(photo);
+        backgrounds = new int[]{avg, darker(avg), Color.BLACK, Color.WHITE, 0xFF1F3A5F, 0xFFFF6FB5};
+        canvas.background = backgrounds[0];
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private TextView pill(String label, View.OnClickListener click) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(15);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(14), 0, dp(14), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(0x80000000);
+        t.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        t.setLayoutParams(lp);
+        t.setOnClickListener(click);
+        return t;
+    }
+
+    // ----------------------------------------------------------------- photo
+
+    private Bitmap load(Uri uri) {
+        if (uri == null) return null;
+        final int max = 2400;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ImageDecoder.Source src = ImageDecoder.createSource(getContentResolver(), uri);
+                return ImageDecoder.decodeBitmap(src, (decoder, info, s) -> {
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                    float k = Math.min(1f, max / (float) Math.max(w, h));
+                    if (k < 1f) decoder.setTargetSize(Math.round(w * k), Math.round(h * k));
+                });
+            }
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                BitmapFactory.decodeStream(in, null, o);
+            }
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / sample > max) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                return BitmapFactory.decodeStream(in, null, o2);
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static int average(Bitmap b) {
+        Bitmap one = Bitmap.createScaledBitmap(b, 1, 1, true);
+        int c = one.getPixel(0, 0);
+        return c | 0xFF000000;
+    }
+
+    private static int darker(int c) {
+        return Color.rgb((int) (Color.red(c) * 0.55f), (int) (Color.green(c) * 0.55f), (int) (Color.blue(c) * 0.55f));
+    }
+
+    private void nextBackground() {
+        bgIndex = (bgIndex + 1) % backgrounds.length;
+        canvas.background = backgrounds[bgIndex];
+        canvas.invalidate();
+    }
+
+    // ------------------------------------------------------------------ text
+
+    private void editText(StoryCanvas.TextItem existing) {
+        final int[] font = {existing != null ? indexOf(existing.typeface) : lastFont};
+        final int[] color = {existing != null ? indexOfColor(existing.color) : lastColor};
+        final int[] style = {existing != null ? existing.style : lastStyle};
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+
+        EditText input = new EditText(this);
+        input.setHint(R.string.story_text_hint);
+        input.setMinLines(2);
+        input.setTextSize(22);
+        if (existing != null) input.setText(existing.text);
+        input.setTypeface(FONTS[font[0]]);
+        box.addView(input);
+
+        LinearLayout fonts = new LinearLayout(this);
+        TextView[] fontChips = new TextView[FONTS.length];
+        for (int i = 0; i < FONTS.length; i++) {
+            final int idx = i;
+            TextView chip = new TextView(this);
+            chip.setText(FONT_NAMES[i]);
+            chip.setTypeface(FONTS[i]);
+            chip.setTextSize(16);
+            chip.setPadding(dp(12), dp(8), dp(12), dp(8));
+            chip.setOnClickListener(v -> {
+                font[0] = idx;
+                input.setTypeface(FONTS[idx]);
+                for (int j = 0; j < fontChips.length; j++) fontChips[j].setAlpha(j == idx ? 1f : 0.45f);
+            });
+            chip.setAlpha(i == font[0] ? 1f : 0.45f);
+            fontChips[i] = chip;
+            fonts.addView(chip);
+        }
+        HorizontalScrollView fontScroll = new HorizontalScrollView(this);
+        fontScroll.addView(fonts);
+        box.addView(fontScroll);
+
+        LinearLayout colors = new LinearLayout(this);
+        View[] swatches = new View[COLORS.length];
+        for (int i = 0; i < COLORS.length; i++) {
+            final int idx = i;
+            View sw = new View(this);
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(COLORS[i]);
+            d.setStroke(dp(2), 0xFF8E8E93);
+            sw.setBackground(d);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            lp.setMargins(dp(5), dp(10), dp(5), dp(10));
+            sw.setLayoutParams(lp);
+            sw.setOnClickListener(v -> {
+                color[0] = idx;
+                for (int j = 0; j < swatches.length; j++) {
+                    swatches[j].setScaleX(j == idx ? 1.25f : 1f);
+                    swatches[j].setScaleY(j == idx ? 1.25f : 1f);
+                }
+            });
+            sw.setScaleX(i == color[0] ? 1.25f : 1f);
+            sw.setScaleY(i == color[0] ? 1.25f : 1f);
+            swatches[i] = sw;
+            colors.addView(sw);
+        }
+        HorizontalScrollView colorScroll = new HorizontalScrollView(this);
+        colorScroll.addView(colors);
+        box.addView(colorScroll);
+
+        TextView styleBtn = new TextView(this);
+        styleBtn.setTextSize(16);
+        styleBtn.setPadding(dp(4), dp(8), dp(4), dp(8));
+        styleBtn.setText(getString(R.string.story_style, STYLE_NAMES[style[0]]));
+        styleBtn.setOnClickListener(v -> {
+            style[0] = (style[0] + 1) % STYLE_NAMES.length;
+            styleBtn.setText(getString(R.string.story_style, STYLE_NAMES[style[0]]));
+        });
+        box.addView(styleBtn);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(existing == null ? R.string.story_add_text : R.string.story_edit_text)
+                .setView(box)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) {
+                        if (existing != null) canvas.texts.remove(existing);
+                        canvas.invalidate();
+                        return;
+                    }
+                    StoryCanvas.TextItem t = existing != null ? existing : new StoryCanvas.TextItem();
+                    t.text = text;
+                    t.typeface = FONTS[font[0]];
+                    t.color = COLORS[color[0]];
+                    t.style = style[0];
+                    // Box style: pick a contrasting box behind the text.
+                    t.boxColor = (t.color == Color.WHITE || Color.luminance(t.color) > 0.5f)
+                            ? 0xE6000000 : 0xF2FFFFFF;
+                    t.rebuild();
+                    if (existing == null) {
+                        t.cy = StoryCanvas.H * 0.4f;
+                        canvas.texts.add(t);
+                    }
+                    lastFont = font[0];
+                    lastColor = color[0];
+                    lastStyle = style[0];
+                    canvas.invalidate();
+                })
+                .setNegativeButton(android.R.string.cancel, null);
+        if (existing != null) {
+            b.setNeutralButton(R.string.story_delete_text, (d, w) -> {
+                canvas.texts.remove(existing);
+                canvas.invalidate();
+            });
+        }
+        b.show();
+        input.requestFocus();
+    }
+
+    private static int indexOf(Typeface t) {
+        for (int i = 0; i < FONTS.length; i++) if (FONTS[i] == t) return i;
+        return 0;
+    }
+
+    private static int indexOfColor(int c) {
+        for (int i = 0; i < COLORS.length; i++) if (COLORS[i] == c) return i;
+        return 0;
+    }
+
+    // ---------------------------------------------------------------- finish
+
+    private void skip() {
+        Intent out = new Intent().setData(source).putExtra(EXTRA_SKIPPED, true);
+        setResult(source != null ? RESULT_OK : RESULT_CANCELED, out);
+        finish();
+    }
+
+    private void finishStory() {
+        try {
+            File dir = new File(getCacheDir(), "story");
+            if (!dir.exists() && !dir.mkdirs()) throw new IOException("no cache dir");
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            File f = new File(dir, "story-" + System.currentTimeMillis() + ".jpg");
+            Bitmap out = canvas.export();
+            try (FileOutputStream fo = new FileOutputStream(f)) {
+                out.compress(Bitmap.CompressFormat.JPEG, 92, fo);
+            }
+            setResult(RESULT_OK, new Intent().setData(StoryFileProvider.uriFor(f)));
+            finish();
+        } catch (IOException e) {
+            Toast.makeText(this, R.string.story_save_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+}
