@@ -262,14 +262,21 @@ public class MainActivity extends Activity {
      * Android 15 draws apps behind the status bar, navigation bar and keyboard.
      * Pad the content so nothing sits under them, and hide our bar while typing.
      */
+    private boolean typing, onStory;
+
+    /** Our bar hides while typing, and on stories so they get the full screen. */
+    private void updateBottomBar() {
+        bottomBar.setVisibility(typing || onStory ? View.GONE : View.VISIBLE);
+    }
+
     private void applyInsets(View root) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return; // older Android resizes for us
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
-            boolean typing = ime.bottom > bars.bottom;
-            bottomBar.setVisibility(typing ? View.GONE : View.VISIBLE);
+            typing = ime.bottom > bars.bottom;
+            updateBottomBar();
             v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
             return WindowInsets.CONSUMED;
         });
@@ -393,6 +400,8 @@ public class MainActivity extends Activity {
     private void onPath(String path) {
         updateFeedButton();
         boolean inbox = path.startsWith("/direct/inbox");
+        onStory = path.startsWith("/stories/");
+        updateBottomBar();
         // Categories now live as folder rows inside the chat list.
         tabScroll.setVisibility(View.GONE);
         if (!inbox && currentTab != null) {

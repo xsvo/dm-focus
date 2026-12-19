@@ -1745,57 +1745,48 @@
   }
   setInterval(sweepChrome, 1000);
 
-  // Stories (and reels shared in a story): Instagram sizes the picture to 9:16
-  // of the height, which on tall phones leaves the like/comment/share and
-  // mute buttons hanging off its edge, half cut. Stop the clipping boxes
-  // from cutting those buttons off so they show in full.
-  function unclipStoryButtons() {
-    if (location.pathname.indexOf('/stories/') !== 0) return;
-    var vw = window.innerWidth;
-    var icons = document.querySelectorAll('svg[aria-label], [role="button"], button');
-    for (var i = 0; i < icons.length; i++) {
-      var el = icons[i];
-      var r = el.getBoundingClientRect();
-      if (!r.width || r.width > 120 || r.right > vw + 1) continue;
-      for (var a = el.parentElement, n = 0; a && a !== document.body && n < 25; a = a.parentElement, n++) {
-        var ar = a.getBoundingClientRect();
-        if (r.right <= ar.right + 0.5 && r.left >= ar.left - 0.5) continue;
-        var cs = getComputedStyle(a);
-        if (cs.overflowX !== 'visible' || cs.overflow !== 'visible') {
-          a.style.setProperty('overflow', 'visible', 'important');
-        }
+  // Instagram puts the like/comment/share column (and the mute button) on
+  // the picture's right edge, where the picture's own box cuts them in half.
+  // Slide them left until they sit fully inside the picture.
+  function clipRightOf(el) {
+    var right = window.innerWidth;
+    for (var a = el; a && a !== document.documentElement; a = a.parentElement) {
+      var cs = getComputedStyle(a);
+      if (cs.overflow !== 'visible' || cs.overflowX !== 'visible' || cs.clipPath !== 'none') {
+        right = Math.min(right, a.getBoundingClientRect().right);
       }
     }
+    return right;
   }
-  // The story picture is also stuck to the left edge: centre it.
-  function centreStoryFrame() {
+  function slideInside(el, right) {
+    var applied = +(el.getAttribute('data-dmf-shift') || 0);
+    var natural = el.getBoundingClientRect().right + applied;
+    var need = Math.max(0, Math.ceil(natural - right + 6));
+    if (need === applied) return;
+    el.setAttribute('data-dmf-shift', String(need));
+    el.style.setProperty('translate', need ? (-need) + 'px 0' : 'none', 'important');
+  }
+  function fixStoryButtons() {
     if (location.pathname.indexOf('/stories/') !== 0) return;
-    var vw = window.innerWidth, vh = window.innerHeight;
-    var media = document.querySelectorAll('video, img');
-    for (var i = 0; i < media.length; i++) {
-      var m = media[i].getBoundingClientRect();
-      if (m.height < vh * 0.5) continue;
-      // Climb to the outermost box that is still just as narrow as the picture.
-      var frame = null;
-      for (var a = media[i].parentElement; a && a !== document.body; a = a.parentElement) {
-        var r = a.getBoundingClientRect();
-        if (r.width > vw - 8) break;
-        if (r.height >= vh * 0.5) frame = a;
+    var media = biggestMedia(document);
+    if (!media) return;
+    var right = Math.min(clipRightOf(media), media.getBoundingClientRect().right);
+    var like = document.querySelector('svg[aria-label="Like"], svg[aria-label="Unlike"]');
+    if (like) {
+      var col = like;
+      for (var n = 0; col && n < 12; n++, col = col.parentElement) {
+        if (col.querySelector('svg[aria-label="Comment"]')) break;
       }
-      if (!frame) continue;
-      if (frame.getAttribute('data-dmf-centred')) return;
-      var fr = frame.getBoundingClientRect();
-      var shift = Math.round((vw - fr.width) / 2 - fr.left);
-      if (fr.width < vw * 0.7 || Math.abs(shift) < 4) return;
-      frame.setAttribute('data-dmf-centred', '1');
-      frame.style.setProperty('transform', 'translateX(' + shift + 'px)', 'important');
-      return;
+      if (col && col !== document.body) slideInside(col, right);
+    }
+    var sound = document.querySelectorAll('svg[aria-label]');
+    for (var i = 0; i < sound.length; i++) {
+      if (!/audio|mute|sound|volume/i.test(sound[i].getAttribute('aria-label'))) continue;
+      var b = sound[i].closest('[role="button"], button') || sound[i];
+      slideInside(b, right);
     }
   }
-  setInterval(function () {
-    try { centreStoryFrame(); } catch (e) {}
-    try { unclipStoryButtons(); } catch (e) {}
-  }, 400);
+  setInterval(function () { try { fixStoryButtons(); } catch (e) {} }, 300);
 
   // Create mode: Instagram's own "New post" and "Your story" buttons stay
   // hidden; two big buttons of ours tap them for you.
