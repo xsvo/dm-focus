@@ -180,6 +180,13 @@ public class MainActivity extends Activity {
                 .replace("; wv", "")
                 .replace(" Version/4.0", ""));
 
+        // Don't tell Instagram which app is showing it (WebView adds an
+        // X-Requested-With header with our package name by default).
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s,
+                    java.util.Collections.emptySet());
+        }
+
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);

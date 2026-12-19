@@ -94,6 +94,7 @@ public class StoryEditorActivity extends Activity {
         topBar.addView(pill(getString(R.string.story_add_photo), v -> pickOverlayPhoto()));
         topBar.addView(pill(getString(R.string.story_bg), v -> chooseBackground()));
         topBar.addView(pill("Aa", v -> editText(null)));
+        topBar.addView(pill("\u2913", v -> saveToPhone()));
         TextView done = pill(getString(R.string.story_done), v -> finishStory());
         ((GradientDrawable) done.getBackground()).setColor(0xFF0A84FF);
         topBar.addView(done);
@@ -615,6 +616,28 @@ public class StoryEditorActivity extends Activity {
         Intent out = new Intent().setData(source).putExtra(EXTRA_SKIPPED, true);
         setResult(source != null ? RESULT_OK : RESULT_CANCELED, out);
         finish();
+    }
+
+    /** Save the finished story to the phone's Pictures/DM Focus folder. */
+    private void saveToPhone() {
+        try {
+            Bitmap out = canvas.export();
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "story-" + System.currentTimeMillis() + ".jpg");
+            v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DM Focus");
+            }
+            Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new IOException("no uri");
+            try (java.io.OutputStream o = getContentResolver().openOutputStream(uri)) {
+                if (o == null) throw new IOException("no stream");
+                out.compress(Bitmap.CompressFormat.JPEG, 95, o);
+            }
+            Toast.makeText(this, R.string.story_saved, Toast.LENGTH_LONG).show();
+        } catch (IOException | RuntimeException e) {
+            Toast.makeText(this, R.string.story_save_failed, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void finishStory() {

@@ -44,7 +44,12 @@
 
   // Watch Instagram's own upload requests, so we never leave the page while
   // a story or post is still being sent (a reload would cancel it).
-  var uploads = { active: 0, started: 0, done: false, failed: false };
+  var uploads = { active: 0, started: 0, done: false, failed: false, log: [] };
+  function logUpload(url, status, body) {
+    var path = String(url || '').replace(/^https?:\/\/[^\/]+/, '').split('?')[0].slice(0, 60);
+    uploads.log.push(path + ' \u2192 ' + status + (body ? ' ' + String(body).replace(/\s+/g, ' ').slice(0, 160) : ''));
+    if (uploads.log.length > 6) uploads.log.shift();
+  }
   function isUploadUrl(u) { return /rupload|configure_to_story|media\/configure|create\/configure/.test(String(u || '')); }
   function uploadStart() { uploads.active++; uploads.started = Date.now(); }
   function uploadEnd(url, ok) {
@@ -61,8 +66,11 @@
         uploadStart();
         return realFetch.apply(this, arguments).then(function (res) {
           uploadEnd(url, res.ok);
+          try {
+            res.clone().text().then(function (t) { logUpload(url, res.status, res.ok ? '' : t); }, function () {});
+          } catch (e) { logUpload(url, res.status, ''); }
           return res;
-        }, function (err) { uploadEnd(url, false); throw err; });
+        }, function (err) { uploadEnd(url, false); logUpload(url, 'network error', String(err)); throw err; });
       };
     }
     var realOpen = XMLHttpRequest.prototype.open, realSend = XMLHttpRequest.prototype.send;
@@ -74,14 +82,20 @@
       var x = this, url = x.__dmfUrl;
       if (isUploadUrl(url)) {
         uploadStart();
-        x.addEventListener('loadend', function () { uploadEnd(url, x.status >= 200 && x.status < 300); });
+        x.addEventListener('loadend', function () {
+          var ok = x.status >= 200 && x.status < 300;
+          uploadEnd(url, ok);
+          var body = '';
+          try { if (!ok) body = x.responseText; } catch (e) {}
+          logUpload(url, x.status || 'network error', body);
+        });
       }
       return realSend.apply(this, arguments);
     };
   } catch (e) {}
 
   /** Back on the blanked home page after posting: wait for the upload, then go to the DMs. */
-  function finishPosting() {
+  function finishPosting(fromCreate) {
     var started = Date.now();
     var box = null;
     function show(text) {
@@ -115,11 +129,23 @@
       if (uploads.done) { show('Posted \u2713'); uploads.done = false; setTimeout(leave, 900); return; }
       if (uploads.failed) {
         uploads.failed = false;
-        show('Instagram didn\u2019t accept that upload. Try again.');
-        setTimeout(leave, 2500);
+        show('Instagram didn\u2019t accept that upload.\n\n' + uploads.log.join('\n') +
+          '\n\nTap to close. A screenshot of this helps fix it.');
+        box.style.whiteSpace = 'pre-wrap';
+        box.style.fontSize = '14px';
+        box.onclick = leave;
         return;
       }
       if (waited < 1500) { setTimeout(tick, 300); return; }
+      if (!uploads.started && fromCreate) {
+        show('DM Focus didn\u2019t see Instagram send an upload.\n\n' +
+          'Did you tap \u201cAdd to your story\u201d (or \u201cYour story\u201d) on Instagram\u2019s screen after the editor?' +
+          '\n\nTap to close.');
+        box.style.whiteSpace = 'pre-wrap';
+        box.style.fontSize = '15px';
+        box.onclick = leave;
+        return;
+      }
       leave();
     }
     tick();
@@ -176,7 +202,7 @@
       // Finished or backed out of a post/story: back to the DMs once any
       // upload has gone through.
       lastPath = p;
-      finishPosting();
+      finishPosting(/^\/create\//.test(prev));
       return;
     }
     if (p.indexOf('/direct/') === 0 && inCreateMode()) endCreateMode();

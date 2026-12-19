@@ -76,4 +76,5 @@
     <string name="repost_picture">Picture</string>
     <string name="repost_making_video">Making your story video…</string>
     <string name="repost_video_failed">Couldn\'t make the video. Try Picture instead.</string>
+    <string name="story_saved">Saved to Pictures/DM Focus</string>
 </resources>
