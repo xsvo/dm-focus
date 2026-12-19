@@ -556,7 +556,18 @@
   document.addEventListener('touchstart', function (e) {
     if (location.pathname.indexOf('/direct/inbox') !== 0 || e.touches.length !== 1) return;
     var row = rowAt(e.target);
-    if (!row || !isThreadRow(row)) return;
+    if (!row || !isThreadRow(row)) {
+      // Some rows (e.g. with the green "online" dot) don't contain the touched
+      // element in the usual way, so find the chat row under the finger instead.
+      row = null;
+      var x = e.touches[0].clientX, y = e.touches[0].clientY;
+      var rows = findRows();
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i].getBoundingClientRect();
+        if (isThreadRow(rows[i]) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { row = rows[i]; break; }
+      }
+      if (!row) return;
+    }
     pressStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     clearTimeout(pressTimer);
     pressTimer = setTimeout(function () {
