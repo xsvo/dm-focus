@@ -868,7 +868,8 @@
   /** Read whatever chat rows Instagram currently has on its page. */
   function scrapeInbox(seen) {
     if (!onInbox()) return false;
-    inboxTab = currentIgTab();
+    // Right after you pick a tab, trust your pick over what the page says.
+    if (Date.now() - tabSwitchAt > 5000) inboxTab = currentIgTab();
     var rows = igThreadRows();
     if (!rows.length) return false;
     var sc = igScroller(rows[0]);
@@ -1091,6 +1092,11 @@
     Array.prototype.forEach.call(el.querySelectorAll('.dmf-tab'), function (t) {
       t.addEventListener('click', function () {
         var name = t.getAttribute('data-tab');
+        if (name === 'Requests') {
+          // Requests is its own page on Instagram's site: show it as it is.
+          location.assign('/direct/requests/');
+          return;
+        }
         var ig = igTabEl(name);
         inboxTab = name;
         tabSwitchAt = Date.now();
