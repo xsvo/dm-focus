@@ -800,11 +800,38 @@
     return inboxData[inboxTab];
   }
 
+  // Last known look of every chat (picture, message, time), from any tab.
+  // Never cleared by a scan, so folders can draw their chats instantly.
+  var CARDS_KEY = 'dmfCards_v1';
+  var cards = {};
+  try { cards = JSON.parse(localStorage.getItem(CARDS_KEY) || '{}') || {}; } catch (e) { cards = {}; }
+  function rememberCard(entry) {
+    var c = { name: entry.name, preview: entry.preview, time: entry.time, imgs: entry.imgs,
+      unread: entry.unread, id: entry.id, t: Date.now() };
+    cards['n:' + entry.name] = c;
+    if (entry.id) cards['i:' + entry.id] = c;
+  }
+  function cardFor(id, name) {
+    var best = null;
+    function take(r) { if (r && (!best || (r.t || 0) > (best.t || 0))) best = r; }
+    if (id) take(cards['i:' + id]);
+    take(cards['n:' + name]);
+    return best;
+  }
+
   var saveTimer = null;
   function saveInbox() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       try { localStorage.setItem(INBOX_KEY, JSON.stringify(inboxData)); } catch (e) {}
+      try {
+        var keys = Object.keys(cards);
+        if (keys.length > 1200) {
+          keys.sort(function (a, b) { return (cards[a].t || 0) - (cards[b].t || 0); })
+            .slice(0, keys.length - 1000).forEach(function (k) { delete cards[k]; });
+        }
+        localStorage.setItem(CARDS_KEY, JSON.stringify(cards));
+      } catch (e) {}
     }, 500);
   }
 
@@ -918,6 +945,7 @@
         changed = true;
       }
       data.rows[name] = entry;
+      rememberCard(entry);
       if (seen) seen[name] = true;
       // Same chat under another name (renamed, or misread earlier): keep this one.
       if (entry.id) {
@@ -1180,12 +1208,20 @@
   }
 
   function renderFolderPage(o) {
-    var data = tabData();
-    var all = inboxData.Primary ? inboxData.Primary.rows : data.rows;
-    var byId = {};
-    Object.keys(all).forEach(function (k) { if (all[k].id) byId[all[k].id] = all[k]; });
-    var rows = folderChats(openFolder).map(function (c) {
-      return (c.id && byId[c.id]) || all[c.name] || { name: c.name, preview: '', time: '', imgs: [], unread: false, y: 1e9, id: c.id };
+    // Look in every tab's list (live first), then the saved chat cards.
+    var all = {}, byId = {};
+    ['Requests', 'General', 'Primary'].forEach(function (tab) {
+      var rs = inboxData[tab] && inboxData[tab].rows || {};
+      Object.keys(rs).forEach(function (k) { all[k] = rs[k]; if (rs[k].id) byId[rs[k].id] = rs[k]; });
+    });
+    var rows = folderChats(openFolder).map(function (c, i) {
+      var live = (c.id && byId[c.id]) || all[c.name];
+      if (live) return live;
+      var card = cardFor(c.id, c.name);
+      var r = { name: c.name, preview: '', time: '', imgs: [], unread: false, id: c.id };
+      if (card) { r.preview = card.preview; r.time = card.time; r.imgs = card.imgs || []; r.unread = card.unread; }
+      r.y = 1e9 + i;
+      return r;
     }).sort(function (a, b) {
       if (!!a.unread !== !!b.unread) return a.unread ? -1 : 1;
       return a.y - b.y;
@@ -1299,7 +1335,8 @@
   }
 
   function openRow(name) {
-    var r = tabData().rows[name] || (inboxData.Primary && inboxData.Primary.rows[name]);
+    var r = tabData().rows[name] || (inboxData.Primary && inboxData.Primary.rows[name]) ||
+      (inboxData.General && inboxData.General.rows[name]);
     if (!r && openFolder) {
       folderChats(openFolder).forEach(function (c) { if (c.name === name && c.id) r = { id: c.id, y: 0 }; });
     }
