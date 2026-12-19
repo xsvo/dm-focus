@@ -878,9 +878,19 @@
     var changed = false;
     rows.forEach(function (row) {
       var l = lines(row);
-      var name = l[0];
+      // The name is the first piece of text in the row. Reading it from the
+      // first text element (not the first line) avoids gluing the name and
+      // message together while Instagram is mid-redraw.
+      var name = '';
+      var leaves = row.querySelectorAll('span, div');
+      for (var k = 0; k < leaves.length; k++) {
+        if (leaves[k].children.length) continue;
+        var lt = (leaves[k].textContent || '').trim();
+        if (lt) { name = lt; break; }
+      }
+      if (!name || l[0].indexOf(name) !== 0) name = l[0];
       if (!name) return;
-      var rest = l.slice(1).join(' ');
+      var rest = l.join(' ').slice(name.length).trim();
       var m = /^(.*?)\s*·\s*([^·]+)$/.exec(rest);
       var preview = m ? m[1] : rest;
       var time = m ? m[2].trim() : '';
@@ -903,6 +913,10 @@
       }
       data.rows[name] = entry;
       if (seen) seen[name] = true;
+      // Drop stale copies whose "name" had the message glued onto it.
+      Object.keys(data.rows).forEach(function (k) {
+        if (k !== name && k.indexOf(name) === 0 && k.length > name.length) { delete data.rows[k]; changed = true; }
+      });
     });
     scrapeNotes(rows[0]);
     if (changed) saveInbox();
