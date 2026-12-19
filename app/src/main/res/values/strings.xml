@@ -56,4 +56,12 @@
     <string name="story_edit_text">Edit text</string>
     <string name="story_delete_text">Delete</string>
     <string name="story_save_failed">Couldn\'t save the story image. Try again.</string>
+    <string name="story_add_photo">+ Photo</string>
+    <string name="story_load_failed_overlay">Couldn\'t open that photo.</string>
+    <string name="story_bg_from_photo">From your photo</string>
+    <string name="story_bg_colours">Colours</string>
+    <string name="story_bg_custom">Your own colour</string>
+    <string name="story_bg_hue">Colour</string>
+    <string name="story_bg_sat">Strength</string>
+    <string name="story_bg_bright">Brightness</string>
 </resources>

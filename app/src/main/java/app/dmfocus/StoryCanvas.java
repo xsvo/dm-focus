@@ -32,6 +32,13 @@ class StoryCanvas extends View {
         float cx = W / 2f, cy = H / 2f, scale = 1f, rot = 0f;
     }
 
+    /** A photo placed on top of the background photo. */
+    static class PhotoItem extends Transform {
+        Bitmap bitmap;
+        float halfW() { return bitmap.getWidth() / 2f; }
+        float halfH() { return bitmap.getHeight() / 2f; }
+    }
+
     static class TextItem extends Transform {
         String text;
         Typeface typeface;
@@ -68,7 +75,8 @@ class StoryCanvas extends View {
     private Bitmap photo;
     final Transform photoT = new Transform();
     int background = Color.BLACK;
-    final List<TextItem> texts = new ArrayList<>();
+    /** Layers above the background photo, bottom to top: TextItem or PhotoItem. */
+    final List<Transform> texts = new ArrayList<>();
     private Listener listener;
 
     // gesture state
@@ -138,7 +146,18 @@ class StoryCanvas extends View {
             canvas.drawBitmap(photo, -photo.getWidth() / 2f, -photo.getHeight() / 2f, paint);
             canvas.restore();
         }
-        for (TextItem t : texts) {
+        for (Transform layer : texts) {
+            if (layer instanceof PhotoItem) {
+                PhotoItem ph = (PhotoItem) layer;
+                canvas.save();
+                canvas.translate(ph.cx, ph.cy);
+                canvas.rotate(ph.rot);
+                canvas.scale(ph.scale, ph.scale);
+                canvas.drawBitmap(ph.bitmap, -ph.halfW(), -ph.halfH(), paint);
+                canvas.restore();
+                continue;
+            }
+            TextItem t = (TextItem) layer;
             canvas.save();
             canvas.translate(t.cx, t.cy);
             canvas.rotate(t.rot);
@@ -167,9 +186,17 @@ class StoryCanvas extends View {
         return new float[]{(x - offX()) / s, (y - offY()) / s};
     }
 
-    private TextItem textAt(float px, float py) {
+    private static float halfW(Transform t) {
+        return t instanceof TextItem ? ((TextItem) t).halfW() : ((PhotoItem) t).halfW();
+    }
+
+    private static float halfH(Transform t) {
+        return t instanceof TextItem ? ((TextItem) t).halfH() : ((PhotoItem) t).halfH();
+    }
+
+    private Transform layerAt(float px, float py) {
         for (int i = texts.size() - 1; i >= 0; i--) {
-            TextItem t = texts.get(i);
+            Transform t = texts.get(i);
             Matrix m = new Matrix();
             m.postScale(t.scale, t.scale);
             m.postRotate(t.rot);
@@ -178,7 +205,8 @@ class StoryCanvas extends View {
             m.invert(inv);
             float[] pt = {px, py};
             inv.mapPoints(pt);
-            if (Math.abs(pt[0]) <= t.halfW() + 20 && Math.abs(pt[1]) <= t.halfH() + 20) return t;
+            float pad = 20f / Math.max(t.scale, 0.2f);
+            if (Math.abs(pt[0]) <= halfW(t) + pad && Math.abs(pt[1]) <= halfH(t) + pad) return t;
         }
         return null;
     }
@@ -202,11 +230,11 @@ class StoryCanvas extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 float[] p = toPage(e.getX(), e.getY());
-                TextItem t = textAt(p[0], p[1]);
+                Transform t = layerAt(p[0], p[1]);
                 active = t != null ? t : photoT;
-                activeIsText = t != null;
+                activeIsText = t != null; // any movable layer (text or added photo)
                 if (t != null) { texts.remove(t); texts.add(t); } // bring to front
-                if (listener != null) listener.onSelect(t);
+                if (listener != null) listener.onSelect(t instanceof TextItem ? (TextItem) t : null);
                 lastX = e.getX();
                 lastY = e.getY();
                 downX = lastX;
@@ -246,7 +274,7 @@ class StoryCanvas extends View {
                 lastX = x;
                 lastY = y;
                 if (activeIsText && moved) {
-                    TextItem t = (TextItem) active;
+                    Transform t = active;
                     showBin = true;
                     overBin = !twoFinger && isOverBin(t.cx, t.cy);
                     if (listener != null) listener.onDragging(true, overBin);
@@ -266,13 +294,13 @@ class StoryCanvas extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
                 if (activeIsText) {
-                    TextItem t = (TextItem) active;
+                    Transform t = active;
                     if (overBin) {
                         texts.remove(t);
                         if (listener != null) listener.onSelect(null);
-                    } else if (!moved && !twoFinger && e.getActionMasked() == MotionEvent.ACTION_UP
-                            && listener != null) {
-                        listener.onTapText(t);
+                    } else if (t instanceof TextItem && !moved && !twoFinger
+                            && e.getActionMasked() == MotionEvent.ACTION_UP && listener != null) {
+                        listener.onTapText((TextItem) t);
                     }
                 }
                 showBin = false;

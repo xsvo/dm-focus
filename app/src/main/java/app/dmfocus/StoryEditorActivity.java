@@ -85,7 +85,8 @@ public class StoryEditorActivity extends Activity {
         topBar.addView(pill("\u2715", v -> { setResult(RESULT_CANCELED); finish(); }));
         View spacer = new View(this);
         topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-        topBar.addView(pill(getString(R.string.story_bg), v -> nextBackground()));
+        topBar.addView(pill(getString(R.string.story_add_photo), v -> pickOverlayPhoto()));
+        topBar.addView(pill(getString(R.string.story_bg), v -> chooseBackground()));
         topBar.addView(pill("Aa", v -> editText(null)));
         TextView done = pill(getString(R.string.story_done), v -> finishStory());
         ((GradientDrawable) done.getBackground()).setColor(0xFF0A84FF);
@@ -168,7 +169,7 @@ public class StoryEditorActivity extends Activity {
         }
         canvas.setPhoto(photo);
         int avg = average(photo);
-        backgrounds = new int[]{avg, darker(avg), Color.BLACK, Color.WHITE, 0xFF1F3A5F, 0xFFFF6FB5};
+        backgrounds = photoColours(photo, avg);
         canvas.background = backgrounds[0];
     }
 
@@ -231,13 +232,142 @@ public class StoryEditorActivity extends Activity {
         return c | 0xFF000000;
     }
 
+    /** A few colours taken from the photo: overall, darker, lighter, and from its quarters. */
+    private static int[] photoColours(Bitmap b, int avg) {
+        Bitmap small = Bitmap.createScaledBitmap(b, 2, 2, true);
+        return new int[]{avg, darker(avg), lighter(avg),
+                small.getPixel(0, 0) | 0xFF000000, small.getPixel(1, 0) | 0xFF000000,
+                small.getPixel(0, 1) | 0xFF000000, small.getPixel(1, 1) | 0xFF000000};
+    }
+
+    private static int lighter(int c) {
+        return Color.rgb(Color.red(c) + (255 - Color.red(c)) / 2, Color.green(c) + (255 - Color.green(c)) / 2,
+                Color.blue(c) + (255 - Color.blue(c)) / 2);
+    }
+
     private static int darker(int c) {
         return Color.rgb((int) (Color.red(c) * 0.55f), (int) (Color.green(c) * 0.55f), (int) (Color.blue(c) * 0.55f));
     }
 
-    private void nextBackground() {
-        bgIndex = (bgIndex + 1) % backgrounds.length;
-        canvas.background = backgrounds[bgIndex];
+    static final int PICK_OVERLAY = 77;
+
+    private void pickOverlayPhoto() {
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        try {
+            startActivityForResult(pick, PICK_OVERLAY);
+        } catch (android.content.ActivityNotFoundException ignored) {
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_OVERLAY || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Bitmap b = load(data.getData());
+        if (b == null) {
+            Toast.makeText(this, R.string.story_load_failed_overlay, Toast.LENGTH_LONG).show();
+            return;
+        }
+        StoryCanvas.PhotoItem item = new StoryCanvas.PhotoItem();
+        item.bitmap = b;
+        // Start at about 60% of the page width, centred.
+        item.scale = StoryCanvas.W * 0.6f / b.getWidth();
+        canvas.texts.add(item);
+        select(null);
+        canvas.invalidate();
+    }
+
+    /** Background colours: ones taken from your photo first, then a palette, then your own. */
+    private void chooseBackground() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        AlertDialog[] dialog = new AlertDialog[1];
+
+        int[] palette = {Color.BLACK, Color.WHITE, 0xFF8E8E93, 0xFF1C1C1E, 0xFFE0245E, 0xFFFF8A00,
+                0xFFFFD60A, 0xFF34C759, 0xFF00C7BE, 0xFF0A84FF, 0xFF1F3A5F, 0xFFBF5AF2, 0xFFFF6FB5,
+                0xFFF5E6CC, 0xFF6B4226, 0xFF2D6A4F};
+        box.addView(label(getString(R.string.story_bg_from_photo)));
+        box.addView(swatchRow(backgrounds, c -> { setBackground(c); dialog[0].dismiss(); }));
+        box.addView(label(getString(R.string.story_bg_colours)));
+        box.addView(swatchRow(java.util.Arrays.copyOfRange(palette, 0, 8), c -> { setBackground(c); dialog[0].dismiss(); }));
+        box.addView(swatchRow(java.util.Arrays.copyOfRange(palette, 8, 16), c -> { setBackground(c); dialog[0].dismiss(); }));
+
+        box.addView(label(getString(R.string.story_bg_custom)));
+        float[] hsv = new float[3];
+        Color.colorToHSV(canvas.background, hsv);
+        View preview = new View(this);
+        GradientDrawable pv = new GradientDrawable();
+        pv.setCornerRadius(dp(8));
+        pv.setColor(canvas.background);
+        preview.setBackground(pv);
+        box.addView(preview, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        android.widget.SeekBar hue = slider(Math.round(hsv[0] / 360f * 100));
+        android.widget.SeekBar sat = slider(Math.round(hsv[1] * 100));
+        android.widget.SeekBar val = slider(Math.round(hsv[2] * 100));
+        Runnable update = () -> {
+            int c = Color.HSVToColor(new float[]{hue.getProgress() * 3.6f, sat.getProgress() / 100f, val.getProgress() / 100f});
+            pv.setColor(c);
+            setBackground(c);
+        };
+        for (android.widget.SeekBar sb : new android.widget.SeekBar[]{hue, sat, val}) {
+            sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean u) { if (u) update.run(); }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+            });
+        }
+        box.addView(label(getString(R.string.story_bg_hue)));
+        box.addView(hue);
+        box.addView(label(getString(R.string.story_bg_sat)));
+        box.addView(sat);
+        box.addView(label(getString(R.string.story_bg_bright)));
+        box.addView(val);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        dialog[0] = new AlertDialog.Builder(this)
+                .setTitle(R.string.story_bg)
+                .setView(scroll)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private interface ColorPick { void pick(int c); }
+
+    private TextView label(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setPadding(0, dp(10), 0, dp(4));
+        return t;
+    }
+
+    private android.widget.SeekBar slider(int progress) {
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(100);
+        sb.setProgress(progress);
+        return sb;
+    }
+
+    private LinearLayout swatchRow(int[] colors, ColorPick pick) {
+        LinearLayout row = new LinearLayout(this);
+        for (int c : colors) {
+            View sw = new View(this);
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(c);
+            d.setStroke(dp(2), 0xFF8E8E93);
+            sw.setBackground(d);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            sw.setOnClickListener(v -> pick.pick(c));
+            row.addView(sw, lp);
+        }
+        return row;
+    }
+
+    private void setBackground(int c) {
+        canvas.background = c;
         canvas.invalidate();
     }
 
