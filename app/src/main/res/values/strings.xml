@@ -8,7 +8,8 @@
     <string name="nav_category">Move chat to a category</string>
     <string name="tab_all">All</string>
     <string name="new_message">New message</string>
-    <string name="category_empty">No chats here yet.\n\nOpen a chat and tap the folder button at the bottom to move it here.</string>
+    <string name="category_empty">No chats here yet.\n\nIn All, press and hold a chat to move it here. Or open a chat and tap the folder button at the bottom.</string>
+    <string name="open_by_name_failed">Couldn\'t find %1$s in the inbox. Scroll to it in All and tap it there.</string>
     <string name="category_none">No category (show in All)</string>
     <string name="category_new">New category…</string>
     <string name="category_hint">e.g. Uni friends</string>

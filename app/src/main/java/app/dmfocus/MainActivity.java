@@ -482,7 +482,17 @@ public class MainActivity extends Activity {
             currentTab = null;
             refreshTabs();
             showCategoryList(false);
-            webView.loadUrl("https://www.instagram.com/direct/t/" + c.id + "/");
+            if (c.id.startsWith("name:")) {
+                webView.evaluateJavascript("window.__dmFocusOpenByName && window.__dmFocusOpenByName("
+                        + JSONObject.quote(c.name) + ")", value -> {
+                    if (!"true".equals(value)) {
+                        Toast.makeText(this, getString(R.string.open_by_name_failed, c.name),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            } else {
+                webView.loadUrl("https://www.instagram.com/direct/t/" + c.id + "/");
+            }
         });
         categoryList.setOnItemLongClickListener((parent, view, pos, id) -> {
             CategoryStore.Chat c = chats.get(pos);
@@ -515,6 +525,12 @@ public class MainActivity extends Activity {
             return;
         }
         chooseCategory(currentChatId, name);
+    }
+
+    /** The stored id for a chat name, or a "name:" placeholder until it's opened. */
+    private String existingIdFor(String name) {
+        for (CategoryStore.Chat c : store.chats) if (c.name.equals(name)) return c.id;
+        return "name:" + name;
     }
 
     private void chooseCategory(String chatId, String chatName) {
@@ -847,6 +863,16 @@ public class MainActivity extends Activity {
                 if (id == null || !id.equals(currentChatId)) return;
                 currentChatName = name == null ? "" : name.trim();
                 store.seen(id, currentChatName);
+            });
+        }
+
+        @JavascriptInterface
+        public void rowLongPress(String id, String name) {
+            runOnUiThread(() -> {
+                if (name == null || name.trim().isEmpty()) return;
+                String n = name.trim();
+                String key = id != null && !id.isEmpty() ? id : existingIdFor(n);
+                chooseCategory(key, n);
             });
         }
 

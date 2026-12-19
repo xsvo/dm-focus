@@ -90,6 +90,16 @@ class CategoryStore {
 
     /** Remember (or refresh) the name of a chat you opened. */
     void seen(String id, String name) {
+        // A chat sorted from the inbox by name gets its real id the first time it's opened.
+        if (name != null && !name.isEmpty() && chat(id) == null) {
+            Chat byName = chat("name:" + name);
+            if (byName != null) {
+                chats.remove(byName);
+                chats.add(new Chat(id, name, byName.category));
+                save();
+                return;
+            }
+        }
         Chat c = chat(id);
         if (c == null) {
             if (name == null || name.isEmpty()) return;

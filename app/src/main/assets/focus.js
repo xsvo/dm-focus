@@ -378,6 +378,72 @@
   }
 
   setInterval(cleanFeed, 700);
+  // Long-press a chat in the inbox to choose its category.
+  function rowAt(target) {
+    var el = target;
+    while (el && el !== document.body) {
+      if (isRow(el)) {
+        while (el.parentElement && isRow(el.parentElement)) el = el.parentElement;
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function rowThreadId(row) {
+    var a = row.matches('a[href*="/direct/t/"]') ? row : row.querySelector('a[href*="/direct/t/"]');
+    var m = a && /\/direct\/t\/([^\/?#]+)/.exec(a.getAttribute('href'));
+    return m ? m[1] : '';
+  }
+
+  var pressTimer = null, pressStart = null, swallowClick = false;
+  document.addEventListener('touchstart', function (e) {
+    if (location.pathname.indexOf('/direct/inbox') !== 0 || e.touches.length !== 1) return;
+    var row = rowAt(e.target);
+    if (!row || !isThreadRow(row)) return;
+    pressStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(function () {
+      pressTimer = null;
+      swallowClick = true;
+      setTimeout(function () { swallowClick = false; }, 1200);
+      var name = lines(row)[0];
+      bridge(function (b) { b.rowLongPress(rowThreadId(row), name); });
+    }, 550);
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!pressTimer || !pressStart) return;
+    var t = e.touches[0];
+    if (Math.abs(t.clientX - pressStart.x) > 10 || Math.abs(t.clientY - pressStart.y) > 10) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  }, { passive: true, capture: true });
+  ['touchend', 'touchcancel'].forEach(function (ev) {
+    document.addEventListener(ev, function () { clearTimeout(pressTimer); pressTimer = null; }, true);
+  });
+  // Don't open the chat when the finger lifts after a long-press.
+  document.addEventListener('click', function (e) {
+    if (swallowClick) { e.preventDefault(); e.stopPropagation(); swallowClick = false; }
+  }, true);
+  document.addEventListener('contextmenu', function (e) {
+    if (location.pathname.indexOf('/direct/inbox') === 0 && rowAt(e.target)) e.preventDefault();
+  }, true);
+
+  // Open a chat by its inbox name (for chats sorted before their id was known).
+  window.__dmFocusOpenByName = function (name) {
+    var rows = findRows();
+    for (var i = 0; i < rows.length; i++) {
+      if (lines(rows[i])[0] === name) {
+        try { sessionStorage.setItem('dmfLastRow', JSON.stringify({ name: name, t: Date.now() })); } catch (e) {}
+        rows[i].click();
+        return true;
+      }
+    }
+    return false;
+  };
+
   setInterval(sweepInbox, 800);
   setTimeout(reportPath, 0);
 
