@@ -784,6 +784,11 @@
   var inboxTab = 'Primary';
   var searchMode = false;
   var scanning = false;
+  var scanAbort = false;
+  // While a finger is on our list (or it was just scrolled) we don't redraw,
+  // so a tap is never lost to a row being swapped out under it.
+  var touchBusyUntil = 0, touching = false, renderPending = false;
+  function listBusy() { return touching || Date.now() < touchBusyUntil; }
   var lastRenderSig = '';
   var notesData = [];
   var openFolder = null;   // name of the category being shown, or null
@@ -949,13 +954,14 @@
     var rows = igThreadRows();
     if (!rows.length) return;
     scanning = true;
+    scanAbort = false;
     var sc = igScroller(rows[0]);
     var isDoc = sc === document.scrollingElement || sc === document.documentElement;
     function setTop(v) { if (isDoc) window.scrollTo(0, v); else sc.scrollTop = v; }
     var seen = {}, steps = 0, still = 0, lastTop = -1, startTab = inboxTab;
     setTop(0);
     function step() {
-      if (!onInbox() || currentIgTab() !== startTab) { scanning = false; return; }
+      if (scanAbort || !onInbox() || currentIgTab() !== startTab) { scanning = false; scanAbort = false; return; }
       scrapeInbox(seen);
       var t = scrollTopOf(sc);
       var h = isDoc ? window.innerHeight : sc.clientHeight;
@@ -1227,7 +1233,15 @@
       if (r.unread) unread.push(r);
       else if (!folderOf(r)) read.push(r);
     });
-    var sig = JSON.stringify([inboxTab, rows, folders, notesData, hideNotes(),
+    if (listBusy()) {
+      if (!renderPending) {
+        renderPending = true;
+        setTimeout(function () { renderPending = false; renderInbox(); }, 300);
+      }
+      return;
+    }
+    var sigRows = rows.map(function (r) { return [r.name, r.preview, r.time, r.unread, r.imgs, r.id]; });
+    var sig = JSON.stringify([inboxTab, sigRows, folders, notesData, hideNotes(),
       rows.length ? 0 : [Date.now() - tabSwitchAt > 3500, igEmptyText()]]);
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
@@ -1290,20 +1304,31 @@
       folderChats(openFolder).forEach(function (c) { if (c.name === name && c.id) r = { id: c.id, y: 0 }; });
     }
     try { sessionStorage.setItem('dmfLastRow', JSON.stringify({ name: name, t: Date.now() })); } catch (e) {}
+    // Stop the background scan so it can't scroll the chat away again.
+    if (scanning) scanAbort = true;
     var ig = findIgRowByName(name);
     if (ig) { ig.click(); return; }
     if (r && r.id) { location.assign('/direct/t/' + r.id + '/'); return; }
-    // Scroll Instagram's hidden list to where the chat was, then tap it.
+    // Scroll Instagram's hidden list to where the chat was, then keep
+    // looking for it (searching around that spot) until it appears.
     var any = igThreadRows()[0];
-    if (any && r) {
-      var sc = igScroller(any);
-      if (sc === document.scrollingElement || sc === document.documentElement) window.scrollTo(0, Math.max(0, r.y - 200));
-      else sc.scrollTop = Math.max(0, r.y - 200);
-      setTimeout(function () {
-        var again = findIgRowByName(name);
-        if (again) again.click();
-      }, 500);
+    if (!any || !r) return;
+    var sc = igScroller(any);
+    var isDoc = sc === document.scrollingElement || sc === document.documentElement;
+    function setTop(v) { v = Math.max(0, v); if (isDoc) window.scrollTo(0, v); else sc.scrollTop = v; }
+    var h = isDoc ? window.innerHeight : sc.clientHeight;
+    var offsets = [0, -0.6, 0.6, -1.2, 1.2, -2, 2, -3, 3];
+    var tries = 0;
+    function attempt() {
+      if (!onInbox()) return;
+      var found = findIgRowByName(name);
+      if (found) { found.click(); return; }
+      if (tries >= offsets.length * 2) return;
+      if (tries % 2 === 0) setTop(r.y - 200 + offsets[tries / 2] * h);
+      tries++;
+      setTimeout(attempt, 200);
     }
+    attempt();
   }
 
   // Tap Instagram's own note (bubble, picture, then the whole item) so its
@@ -1344,6 +1369,11 @@
 
   function wireListGestures(list) {
     var timer = null, start = null, held = false;
+    list.addEventListener('touchstart', function () { touching = true; }, { passive: true });
+    ['touchend', 'touchcancel'].forEach(function (ev) {
+      list.addEventListener(ev, function () { touching = false; touchBusyUntil = Date.now() + 700; }, { passive: true });
+    });
+    list.addEventListener('scroll', function () { touchBusyUntil = Math.max(touchBusyUntil, Date.now() + 500); }, { passive: true });
     list.addEventListener('touchstart', function (e) {
       held = false;
       var row = e.target.closest('.dmf-row');
