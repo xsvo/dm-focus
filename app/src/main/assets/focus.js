@@ -1745,6 +1745,30 @@
   }
   setInterval(sweepChrome, 1000);
 
+  // Stories (and reels shared in a story): Instagram sizes the picture to 9:16
+  // of the height, which on tall phones leaves the like/comment/share and
+  // mute buttons hanging off its edge, half cut. Stop the clipping boxes
+  // from cutting those buttons off so they show in full.
+  function unclipStoryButtons() {
+    if (location.pathname.indexOf('/stories/') !== 0) return;
+    var vw = window.innerWidth;
+    var icons = document.querySelectorAll('svg[aria-label], [role="button"], button');
+    for (var i = 0; i < icons.length; i++) {
+      var el = icons[i];
+      var r = el.getBoundingClientRect();
+      if (!r.width || r.width > 120 || r.right > vw + 1) continue;
+      for (var a = el.parentElement, n = 0; a && a !== document.body && n < 25; a = a.parentElement, n++) {
+        var ar = a.getBoundingClientRect();
+        if (r.right <= ar.right + 0.5 && r.left >= ar.left - 0.5) continue;
+        var cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' || cs.overflow !== 'visible') {
+          a.style.setProperty('overflow', 'visible', 'important');
+        }
+      }
+    }
+  }
+  setInterval(function () { try { unclipStoryButtons(); } catch (e) {} }, 400);
+
   // Create mode: Instagram's own "New post" and "Your story" buttons stay
   // hidden; two big buttons of ours tap them for you.
   var STORY_LABEL = /^(Your story|Add to story|New story|Add story)$/i;
