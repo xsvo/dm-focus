@@ -42,6 +42,89 @@
     try { sessionStorage.setItem(CREATE_KEY, String(Date.now() + 10 * 60 * 1000)); } catch (e) {}
   }
 
+  // Watch Instagram's own upload requests, so we never leave the page while
+  // a story or post is still being sent (a reload would cancel it).
+  var uploads = { active: 0, started: 0, done: false, failed: false };
+  function isUploadUrl(u) { return /rupload|configure_to_story|media\/configure|create\/configure/.test(String(u || '')); }
+  function uploadStart() { uploads.active++; uploads.started = Date.now(); }
+  function uploadEnd(url, ok) {
+    uploads.active = Math.max(0, uploads.active - 1);
+    if (/configure/.test(String(url))) { if (ok) uploads.done = true; else uploads.failed = true; }
+    else if (!ok) uploads.failed = true;
+  }
+  try {
+    var realFetch = window.fetch;
+    if (realFetch) {
+      window.fetch = function (input, init) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (!isUploadUrl(url)) return realFetch.apply(this, arguments);
+        uploadStart();
+        return realFetch.apply(this, arguments).then(function (res) {
+          uploadEnd(url, res.ok);
+          return res;
+        }, function (err) { uploadEnd(url, false); throw err; });
+      };
+    }
+    var realOpen = XMLHttpRequest.prototype.open, realSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (m, url) {
+      this.__dmfUrl = url;
+      return realOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function () {
+      var x = this, url = x.__dmfUrl;
+      if (isUploadUrl(url)) {
+        uploadStart();
+        x.addEventListener('loadend', function () { uploadEnd(url, x.status >= 200 && x.status < 300); });
+      }
+      return realSend.apply(this, arguments);
+    };
+  } catch (e) {}
+
+  /** Back on the blanked home page after posting: wait for the upload, then go to the DMs. */
+  function finishPosting() {
+    var started = Date.now();
+    var box = null;
+    function show(text) {
+      if (!document.body) return;
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'dmf-posting';
+        box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;' +
+          'justify-content:center;background:#0C1014;color:#F2F5F8;font:600 18px -apple-system,Roboto,sans-serif;' +
+          'text-align:center;padding:24px';
+        document.body.appendChild(box);
+      }
+      box.textContent = text;
+    }
+    function leave() {
+      // Keep the page blanked (we're still on "/") while moving to the DMs.
+      try { sessionStorage.removeItem(CREATE_KEY); } catch (e) {}
+      var link = document.querySelector('a[href="/direct/inbox/"]');
+      if (link) link.click();
+      setTimeout(function () {
+        if (box) box.remove();
+        if (location.pathname.indexOf('/direct/') !== 0) location.replace(HOME);
+      }, 1200);
+    }
+    function tick() {
+      var waited = Date.now() - started;
+      if (uploads.active > 0 || (!uploads.done && !uploads.failed && uploads.started && waited < 4000)) {
+        show('Posting\u2026');
+        if (waited < 180000) { setTimeout(tick, 400); return; }
+      }
+      if (uploads.done) { show('Posted \u2713'); uploads.done = false; setTimeout(leave, 900); return; }
+      if (uploads.failed) {
+        uploads.failed = false;
+        show('Instagram didn\u2019t accept that upload. Try again.');
+        setTimeout(leave, 2500);
+        return;
+      }
+      if (waited < 1500) { setTimeout(tick, 300); return; }
+      leave();
+    }
+    tick();
+  }
+
   function isBlocked(p, search) {
     if (isFollowingFeed(p, search) && feedAllowed()) return false;
     if ((p === '/' || p === '') && inCreateMode()) return false;
@@ -90,10 +173,10 @@
     lastSearch = q;
 
     if ((p === '/' || p === '') && prev !== '/' && prev !== '' && inCreateMode()) {
-      // Finished or backed out of a post/story: straight back to the DMs.
-      endCreateMode();
-      lastPath = HOME;
-      location.replace(HOME);
+      // Finished or backed out of a post/story: back to the DMs once any
+      // upload has gone through.
+      lastPath = p;
+      finishPosting();
       return;
     }
     if (p.indexOf('/direct/') === 0 && inCreateMode()) endCreateMode();
@@ -1599,7 +1682,8 @@
     'html.dmfocus-create body * { visibility: hidden !important; }' +
     'html.dmfocus-create .dmfocus-keep, html.dmfocus-create .dmfocus-keep *,' +
     'html.dmfocus-create [role="dialog"], html.dmfocus-create [role="dialog"] *,' +
-    'html.dmfocus-create #dmfocus-create-hint, html.dmfocus-create #dmfocus-create-hint *' +
+    'html.dmfocus-create #dmfocus-create-hint, html.dmfocus-create #dmfocus-create-hint *,' +
+    'html.dmfocus-create #dmf-posting' +
     '{ visibility: visible !important; }' +
     'html.dmfocus-create main article { display: none !important; }' +
     'html.dmfocus-chat [role="row"], html.dmfocus-chat [role="gridcell"] { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }' +
