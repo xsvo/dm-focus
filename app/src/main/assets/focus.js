@@ -1570,9 +1570,8 @@
     var keep = list.scrollTop;
     var html = notesHtml() + unread.map(rowHtml).join('');
     if (inboxTab === 'Primary') {
-      html += folders.map(folderHtml).join('') +
-        '<div class="dmf-newcat" style="display:flex;align-items:center;gap:14px;padding:9px 16px;color:#A8B3BD">' +
-        '<div style="' + AV + 'display:flex;align-items:center;justify-content:center;font-size:26px">+</div>New category</div>';
+      // New categories are made by holding a chat, so no separate button here.
+      html += folders.map(folderHtml).join('');
     }
     html += read.map(rowHtml).join('');
     if (!rows.length) {
