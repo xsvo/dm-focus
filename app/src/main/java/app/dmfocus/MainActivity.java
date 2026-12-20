@@ -974,8 +974,33 @@ public class MainActivity extends Activity {
                     // fall through to Instagram's own picker
                 }
             }
+            // Photos/videos for chats: open the phone's picker for the types the
+            // page asks for (several at once if it allows that).
+            java.util.List<String> types = new java.util.ArrayList<>();
+            if (params.getAcceptTypes() != null) {
+                for (String a : params.getAcceptTypes()) {
+                    for (String t : a.split(",")) {
+                        t = t.trim();
+                        if (t.isEmpty()) continue;
+                        if (t.startsWith(".")) {
+                            String m = android.webkit.MimeTypeMap.getSingleton()
+                                    .getMimeTypeFromExtension(t.substring(1).toLowerCase());
+                            if (m != null) types.add(m);
+                        } else {
+                            types.add(t);
+                        }
+                    }
+                }
+            }
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(types.size() == 1 ? types.get(0) : "*/*");
+            if (types.size() > 1) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+            if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
             try {
-                startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
+                startActivityForResult(pick, FILE_CHOOSER_REQUEST);
             } catch (ActivityNotFoundException e) {
                 fileCallback = null;
                 return false;
@@ -1117,7 +1142,16 @@ public class MainActivity extends Activity {
             return;
         }
         if (requestCode == FILE_CHOOSER_REQUEST && fileCallback != null) {
-            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            Uri[] picked = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    picked = new Uri[data.getClipData().getItemCount()];
+                    for (int i = 0; i < picked.length; i++) picked[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    picked = new Uri[]{data.getData()};
+                }
+            }
+            fileCallback.onReceiveValue(picked);
             fileCallback = null;
             return;
         }
