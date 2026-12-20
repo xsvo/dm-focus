@@ -235,6 +235,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         pausedAt = System.currentTimeMillis();
+        DmCheckWorker.appVisible = false;
         CookieManager.getInstance().flush();
     }
 
@@ -252,6 +253,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 180_000) inboxStale = true;
         pausedAt = 0;
+        DmCheckWorker.appVisible = true;
         refreshInboxIfStale();
     }
 
@@ -738,6 +740,21 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------- feed settings
 
+    /** Turn the background Primary DM check on or off. */
+    private void setNotifications(boolean on) {
+        boolean was = prefs.getBoolean(DmCheckWorker.PREF_ON, false);
+        SharedPreferences.Editor ed = prefs.edit().putBoolean(DmCheckWorker.PREF_ON, on);
+        // Only tell you about messages that arrive after switching it on.
+        if (on && !was) ed.putLong(DmCheckWorker.PREF_SINCE, System.currentTimeMillis());
+        ed.apply();
+        if (on && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77);
+        }
+        DmCheckWorker.schedule(this, on);
+    }
+
     private void openFeedSettings() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -748,6 +765,17 @@ public class MainActivity extends Activity {
         hideNotes.setChecked(prefs.getBoolean("hide_notes", true));
         hideNotes.setPadding(0, dp(8), 0, dp(16));
         box.addView(hideNotes);
+
+        Switch notify = new Switch(this);
+        notify.setText(R.string.notify_primary);
+        notify.setChecked(prefs.getBoolean(DmCheckWorker.PREF_ON, false));
+        notify.setPadding(0, dp(4), 0, dp(4));
+        box.addView(notify);
+        TextView notifyNote = new TextView(this);
+        notifyNote.setText(R.string.notify_primary_note);
+        notifyNote.setTextSize(13);
+        notifyNote.setPadding(0, 0, 0, dp(16));
+        box.addView(notifyNote);
 
         TextView feedHeader = new TextView(this);
         feedHeader.setText(R.string.feed_title);
@@ -818,6 +846,7 @@ public class MainActivity extends Activity {
                 .setView(scroll)
                 .setPositiveButton(R.string.save, (d, w) -> {
                     prefs.edit().putBoolean("hide_notes", hideNotes.isChecked()).apply();
+                    setNotifications(notify.isChecked());
                     feed.enabled = enabled.isChecked();
                     for (int i = 0; i < 7; i++) feed.days[i] = dayBoxes[i].isChecked();
                     feed.useWindow = window.isChecked();

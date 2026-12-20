@@ -77,4 +77,7 @@
     <string name="repost_making_video">Making your story video…</string>
     <string name="repost_video_failed">Couldn\'t make the video. Try Picture instead.</string>
     <string name="story_saved">Saved to Pictures/DM Focus</string>
+    <string name="notify_primary">Notify me about new Primary DMs</string>
+    <string name="notify_primary_note">Checks every 15 minutes in the background, so alerts can be a few minutes late.</string>
+    <string name="notify_channel">New messages</string>
 </resources>

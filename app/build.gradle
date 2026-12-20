@@ -10,8 +10,8 @@ android {
         applicationId "app.dmfocus"
         minSdk 26
         targetSdk 35
-        versionCode 46
-        versionName "5.5"
+        versionCode 47
+        versionName "5.6"
     }
 
     buildTypes {
@@ -36,6 +36,8 @@ android {
 
 dependencies {
     implementation "androidx.webkit:webkit:1.12.1"
+    // Optional background check for new Primary DMs.
+    implementation "androidx.work:work-runtime:2.9.1"
     // Turns a shared reel into a story video with an @name on top.
     implementation "androidx.media3:media3-transformer:1.5.1"
     implementation "androidx.media3:media3-effect:1.5.1"
