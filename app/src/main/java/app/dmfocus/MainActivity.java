@@ -99,6 +99,10 @@ public class MainActivity extends Activity {
     private TextView categoryEmpty;
     private TextView categoryHeader;
     private ImageButton categoryButton;
+    /** Experimental: send a video into the open chat (the website only takes photos). */
+    private ImageButton videoButton;
+    private static final int VIDEO_PICK_REQUEST = 1005;
+    private String videoThreadId;
     private CategoryStore store;
     /** True while the page is showing a category's chats (drawn in the page). */
     private volatile boolean jsCategoryOpen;
@@ -332,6 +336,9 @@ public class MainActivity extends Activity {
         categoryButton = barButton(R.drawable.ic_folder, R.string.nav_category, v -> chooseCategoryForCurrentChat());
         categoryButton.setVisibility(View.GONE);
         bar.addView(categoryButton);
+        videoButton = barButton(R.drawable.ic_video, R.string.nav_video, v -> pickVideoForChat());
+        videoButton.setVisibility(View.GONE);
+        bar.addView(videoButton);
         ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
         profile.setOnLongClickListener(v -> { askUsername(); return true; });
         bar.addView(profile);
@@ -453,6 +460,7 @@ public class MainActivity extends Activity {
             currentChatName = "";
         }
         categoryButton.setVisibility(currentChatId != null ? View.VISIBLE : View.GONE);
+        videoButton.setVisibility(currentChatId != null ? View.VISIBLE : View.GONE);
         pushHidden();
         pushCategories();
     }
@@ -611,6 +619,50 @@ public class MainActivity extends Activity {
         webView.setVisibility(View.INVISIBLE);
         categoryList.setVisibility(View.VISIBLE);
         categoryEmpty.setVisibility(chats.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void pickVideoForChat() {
+        if (currentChatId == null) return;
+        videoThreadId = currentChatId;
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("video/*");
+        try {
+            startActivityForResult(pick, VIDEO_PICK_REQUEST);
+        } catch (ActivityNotFoundException ignored) {
+        }
+    }
+
+    private void sendVideo(Uri video, String threadId) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.video_title)
+                .setMessage(R.string.video_message)
+                .setPositiveButton(R.string.video_send, (d, w) -> {
+                    AlertDialog wait = new AlertDialog.Builder(this)
+                            .setMessage(R.string.video_preparing)
+                            .setCancelable(false)
+                            .show();
+                    VideoSender.send(this, video, threadId, new VideoSender.Callback() {
+                        @Override public void progress(String step) { wait.setMessage(step); }
+
+                        @Override public void done() {
+                            wait.dismiss();
+                            Toast.makeText(MainActivity.this, R.string.video_sent, Toast.LENGTH_SHORT).show();
+                            webView.reload();
+                        }
+
+                        @Override public void failed(String why) {
+                            wait.dismiss();
+                            new AlertDialog.Builder(MainActivity.this)
+                                    .setTitle(R.string.video_failed)
+                                    .setMessage(why)
+                                    .setPositiveButton(android.R.string.ok, null)
+                                    .show();
+                        }
+                    });
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void chooseCategoryForCurrentChat() {
@@ -1149,6 +1201,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == VIDEO_PICK_REQUEST) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && videoThreadId != null) {
+                sendVideo(data.getData(), videoThreadId);
+            }
+            return;
+        }
         if (requestCode == REPOST_EDIT_REQUEST) {
             Uri out = resultCode == RESULT_OK && data != null
                     && !data.getBooleanExtra(StoryEditorActivity.EXTRA_SKIPPED, false) ? data.getData() : null;
