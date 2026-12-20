@@ -95,19 +95,31 @@ public class StoryEditorActivity extends Activity {
         topBar.addView(pill(getString(R.string.story_bg), v -> chooseBackground()));
         topBar.addView(pill("Aa", v -> editText(null)));
         topBar.addView(pill("\u2913", v -> saveToPhone()));
-        TextView done = pill(getString(R.string.story_done), v -> finishStory());
-        ((GradientDrawable) done.getBackground()).setColor(0xFF0A84FF);
-        topBar.addView(done);
         root.addView(topBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
         hint = new TextView(this);
         hint.setText(R.string.story_hint);
         hint.setTextColor(0xCCFFFFFF);
-        hint.setTextSize(13);
+        hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(dp(16), dp(8), dp(16), dp(16));
-        root.addView(hint, new FrameLayout.LayoutParams(
+        hint.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        hint.setPadding(dp(16), 0, dp(8), 0);
+
+        // Bottom row: tips on the left, a big blue button to post on the right.
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        actionRow.setPadding(0, dp(8), dp(12), dp(12));
+        actionRow.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView done = pill(getString(R.string.story_done), v -> finishStory());
+        ((GradientDrawable) done.getBackground()).setColor(0xFF0A84FF);
+        ((GradientDrawable) done.getBackground()).setCornerRadius(dp(26));
+        done.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 18);
+        done.setPadding(dp(22), 0, dp(22), 0);
+        done.setElevation(dp(4));
+        actionRow.addView(done, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+        root.addView(actionRow, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         // Text size: smaller letters fit more words on a line, bigger fit fewer.
@@ -135,7 +147,7 @@ public class StoryEditorActivity extends Activity {
         sizeRow.setVisibility(View.GONE);
         FrameLayout.LayoutParams srp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        srp.setMargins(dp(16), 0, dp(16), dp(56));
+        srp.setMargins(dp(16), 0, dp(16), dp(80));
         root.addView(sizeRow, srp);
         sizeBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean fromUser) {
@@ -206,10 +218,12 @@ public class StoryEditorActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(15);
+        // Fixed size so the row fits even with large system text.
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 15);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setSingleLine(true);
+        t.setPadding(dp(12), 0, dp(12), 0);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
         bg.setColor(0x80000000);
