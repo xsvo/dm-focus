@@ -188,6 +188,7 @@
   }
 
   var lastPath = location.pathname;
+  var storyBounce = false;
   var lastSearch = location.search;
   var correcting = false;
 
@@ -198,6 +199,12 @@
     var prev = lastPath;
     lastSearch = q;
 
+    if ((p === '/' || p === '') && storyBounce) {
+      // Came back from your live story to try again: stay on the create screen.
+      storyBounce = false;
+      lastPath = p;
+      return;
+    }
     if ((p === '/' || p === '') && prev !== '/' && prev !== '' && inCreateMode()) {
       // Finished or backed out of a post/story: back to the DMs once any
       // upload has gone through.
@@ -2082,13 +2089,51 @@
     createTargets.post = post;
   }
 
+  // With a story already live, tapping "Your story" just plays it. So first
+  // look for Instagram's own file picker for stories (or the small "+" on
+  // your picture) and use that to start a new one.
+  function storyFileInput(t) {
+    for (var a = t, n = 0; a && n < 8; a = a.parentElement, n++) {
+      var ins = a.querySelectorAll ? a.querySelectorAll('input[type="file"]') : [];
+      for (var i = 0; i < ins.length; i++) {
+        var acc = ins[i].getAttribute('accept') || '';
+        if (!acc || /image/.test(acc)) return ins[i];
+      }
+    }
+    return null;
+  }
+  function storyPlus(t) {
+    var els = t.querySelectorAll ? t.querySelectorAll('[aria-label], svg') : [];
+    for (var i = 0; i < els.length; i++) {
+      var lab = els[i].getAttribute('aria-label') || '';
+      if (/^(plus|add|add to story|new story|create)/i.test(lab)) return els[i].closest('[role="button"], button') || els[i];
+    }
+    return null;
+  }
+  var storyTapAt = 0;
+  var createNote = '';
   function tapStory() {
     var t = createTargets.story;
     if (!t) return;
     bridge(function (b) { b.storyRequested(); });
+    storyTapAt = Date.now();
+    var input = storyFileInput(t);
+    if (input) { input.click(); return; }
+    var plus = storyPlus(t);
+    if (plus) { plus.click(); return; }
     var img = t.querySelector && t.querySelector('img');
     (img || t).click();
   }
+  // If Instagram played your live story instead, come straight back.
+  setInterval(function () {
+    if (!storyTapAt || Date.now() - storyTapAt > 6000) return;
+    if (location.pathname.indexOf('/stories/') === 0 && inCreateMode()) {
+      storyTapAt = 0;
+      storyBounce = true;
+      createNote = 'Instagram opened your live story instead of a new one. Try again; if it keeps happening, tell me.';
+      history.back();
+    }
+  }, 200);
 
   function tapPost() {
     if (createTargets.post) createTargets.post.click();
@@ -2138,7 +2183,7 @@
     btns[0].style.opacity = createTargets.story ? '1' : '0.4';
     btns[1].style.opacity = createTargets.post ? '1' : '0.4';
     var st = document.getElementById('dmfocus-create-status');
-    if (st) st.textContent = (createTargets.story && createTargets.post) ? '' : 'Loading\u2026';
+    if (st) st.textContent = createNote || ((createTargets.story && createTargets.post) ? '' : 'Loading\u2026');
     // A repost from the share menu: open the story upload by itself.
     if (/(^|[?&])dmf_autostory=1/.test(location.search) && createTargets.story && !autoStoryDone) {
       autoStoryDone = true;
