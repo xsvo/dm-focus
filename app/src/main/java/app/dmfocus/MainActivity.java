@@ -1033,14 +1033,8 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            // In chats, always let videos be picked too (the page may only
-            // list photo types even though Instagram accepts videos).
-            String cur = view.getUrl();
-            if (cur != null && cur.contains("/direct/") && !types.isEmpty()) {
-                boolean hasVideo = false;
-                for (String t : types) if (t.startsWith("video/")) hasVideo = true;
-                if (!hasVideo) types.add("video/*");
-            }
+            // Note: Instagram's mobile site only takes photos in chats. Offering
+            // videos anyway put them in its tray but they could never send.
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(types.size() == 1 ? types.get(0) : "*/*");
