@@ -62,6 +62,13 @@
     if (realFetch) {
       window.fetch = function (input, init) {
         var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var del = /direct_v2\/threads\/(\d+)\/(hide|delete|leave)/.exec(url);
+        if (del) {
+          return realFetch.apply(this, arguments).then(function (res) {
+            if (res.ok) setTimeout(function () { forgetThread(del[1]); }, 0);
+            return res;
+          });
+        }
         if (!isUploadUrl(url)) return realFetch.apply(this, arguments);
         uploadStart();
         return realFetch.apply(this, arguments).then(function (res) {
@@ -80,6 +87,8 @@
     };
     XMLHttpRequest.prototype.send = function () {
       var x = this, url = x.__dmfUrl;
+      var del = /direct_v2\/threads\/(\d+)\/(hide|delete|leave)/.exec(String(url || ''));
+      if (del) x.addEventListener('loadend', function () { if (x.status === 200) forgetThread(del[1]); });
       if (isUploadUrl(url)) {
         uploadStart();
         x.addEventListener('loadend', function () {
@@ -1221,6 +1230,27 @@
           data.rows[x.key] = entry;
           rememberCard(entry);
         });
+        // Chats that should be among these newest ones but aren't have been
+        // deleted (or moved to another tab): drop them from the list.
+        var inList = {};
+        list.forEach(function (x) { inList[x.key] = true; if (x.t.thread_id) inList['#' + x.t.thread_id] = true; });
+        // Age (seconds) of the oldest of these chats; anything newer must be listed.
+        var oldestAge = -1;
+        threads.forEach(function (t) {
+          if (t.last_activity_at) oldestAge = Math.max(oldestAge, (Date.now() - t.last_activity_at / 1000) / 1000);
+        });
+        var complete = j.inbox.has_older === false;
+        if (oldestAge >= 0) Object.keys(data.rows).forEach(function (k) {
+          var r = data.rows[k];
+          // Only chats we know by id: names can differ between the page and this data.
+          if (!r.id || inList[k] || inList['#' + r.id]) return;
+          var age = ageOf(r.time);
+          if (age === null) return;
+          var m = /(\d+)\s*([smhdwy])/i.exec(r.time || '');
+          var unit = m ? { s: 1, m: 60, h: 3600, d: 86400, w: 604800, y: 31536000 }[m[2].toLowerCase()] : 0;
+          var since = r.seenAt ? (Date.now() - r.seenAt) / 1000 : 0;
+          if (complete || age + since + unit < oldestAge) { delete data.rows[k]; changed = true; }
+        });
         // Place chats the page hasn't drawn just before the next one it has.
         for (var i = 0; i < list.length; i++) {
           var r = data.rows[list[i].key];
@@ -1504,6 +1534,40 @@
     });
   }
 
+
+  function forgetThread(id) {
+    if (!id) return;
+    var changed = false;
+    Object.keys(inboxData).forEach(function (tab) {
+      var rows = inboxData[tab].rows || {};
+      Object.keys(rows).forEach(function (k) { if (rows[k].id === id) { delete rows[k]; changed = true; } });
+    });
+    if (changed) { saveInbox(); lastRenderSig = ''; try { renderInbox(); } catch (e) {} }
+  }
+  window.__dmfTab = function () { return inboxTab; };
+  // Instagram's own "Move to General / Primary" for a chat.
+  window.__dmfMoveThread = function (id, folder, name) {
+    if (!id) {
+      var r = tabData().rows[name];
+      id = (r && r.id) || ((cardFor('', name) || {}).id) || '';
+    }
+    if (!id) {
+      bridge(function (b) { b.notice('Open this chat once, then try again (DM Focus needs its id).'); });
+      return;
+    }
+    fetch('/api/v1/direct_v2/threads/' + id + '/move/', {
+      method: 'POST', credentials: 'include',
+      headers: { 'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest',
+        'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'folder=' + folder
+    }).then(function (res) {
+      return res.text().then(function (t) { return { ok: res.ok && /"ok"/.test(t), text: res.status + ' ' + t.slice(0, 160) }; });
+    }).then(function (x) {
+      if (!x.ok) { bridge(function (b) { b.notice('Instagram didn\u2019t move the chat: ' + x.text); }); return; }
+      forgetThread(id);
+      apiAt = {};
+    }).catch(function (e) { bridge(function (b) { b.notice('Couldn\u2019t reach Instagram: ' + e); }); });
+  };
 
   /** Which folder a row belongs to: by chat id first, display name as a fallback. */
   function folderOf(r) {

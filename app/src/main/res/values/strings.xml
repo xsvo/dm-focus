@@ -88,4 +88,6 @@
     <string name="video_preparing">Preparing video…</string>
     <string name="video_sent">Video sent</string>
     <string name="video_failed">Video not sent</string>
+    <string name="move_to_general">Move to General</string>
+    <string name="move_to_primary">Move to Primary</string>
 </resources>

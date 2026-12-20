@@ -695,6 +695,10 @@ public class MainActivity extends Activity {
     }
 
     private void chooseCategory(String chatId, String chatName) {
+        chooseCategory(chatId, chatName, "");
+    }
+
+    private void chooseCategory(String chatId, String chatName, String tab) {
         CategoryStore.Chat c = store.chat(chatId);
         String current = c != null ? c.category : null;
         int n = store.categories.size();
@@ -703,8 +707,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < n; i++) items[i + 1] = store.categories.get(i);
         items[n + 1] = getString(R.string.category_new);
         int checked = current == null ? 0 : store.categories.indexOf(current) + 1;
-        new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.move_title, chatName))
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle(getString(R.string.move_title, chatName))
                 .setSingleChoiceItems(items, checked, (d, which) -> {
                     d.dismiss();
                     if (which == 0) {
@@ -714,9 +718,18 @@ public class MainActivity extends Activity {
                     } else {
                         assign(chatId, chatName, store.categories.get(which - 1));
                     }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+                });
+        b.setNegativeButton(android.R.string.cancel, null);
+        // Instagram's own Primary/General split.
+        if ("Primary".equals(tab) || "General".equals(tab)) {
+            boolean toGeneral = "Primary".equals(tab);
+            b.setNeutralButton(toGeneral ? R.string.move_to_general : R.string.move_to_primary, (d, w) -> {
+                String id = chatId.startsWith("name:") ? "" : chatId;
+                webView.evaluateJavascript("window.__dmfMoveThread && window.__dmfMoveThread("
+                        + JSONObject.quote(id) + "," + (toGeneral ? 1 : 0) + "," + JSONObject.quote(chatName) + ")", null);
+            });
+        }
+        b.show();
     }
 
     private void assign(String chatId, String chatName, String category) {
@@ -1380,7 +1393,9 @@ public class MainActivity extends Activity {
                 if (name == null || name.trim().isEmpty()) return;
                 String n = name.trim();
                 String key = id != null && !id.isEmpty() ? id : existingIdFor(n);
-                chooseCategory(key, n);
+                // Ask the page which tab you're on, to offer Move to General/Primary.
+                webView.evaluateJavascript("window.__dmfTab ? window.__dmfTab() : ''",
+                        tab -> chooseCategory(key, n, tab == null ? "" : tab.replace("\"", "")));
             });
         }
 
