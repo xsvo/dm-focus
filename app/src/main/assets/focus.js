@@ -262,9 +262,13 @@
     }
   }
 
+  // Hidden labels Instagram adds for screen readers (the green "Active"
+  // dot, the blue "Unread" dot). They're not part of the chat's name or text.
+  var STATUS_WORD = /^(Active|Active now|Unread|Online|Verified|Muted)$/i;
   function lines(el) {
     return (el.innerText || '').split('\n').map(function (x) { return x.trim(); })
-      .filter(function (x) { return x; });
+      .map(function (x) { return x.replace(/\s+(Unread|Active now|Active)$/i, ''); })
+      .filter(function (x) { return x && !STATUS_WORD.test(x); });
   }
 
   // An inbox row: clickable, has an avatar, and 2-4 short lines of text
@@ -897,6 +901,14 @@
   var INBOX_KEY = 'dmfInbox_v1';
   var inboxData = {};            // tab -> { rows: {name: row}, scanned: time }
   try { inboxData = JSON.parse(localStorage.getItem(INBOX_KEY) || '{}') || {}; } catch (e) { inboxData = {}; }
+  // Drop rows saved under a screen-reader label instead of a name (older versions).
+  Object.keys(inboxData).forEach(function (tab) {
+    var rows = (inboxData[tab] && inboxData[tab].rows) || {};
+    Object.keys(rows).forEach(function (k) {
+      if (/^(Active|Active now|Unread|Online|Verified|Muted)$/i.test(k)) delete rows[k];
+      else if (rows[k].time) rows[k].time = rows[k].time.replace(/\s+(Unread|Active now|Active)$/i, '');
+    });
+  });
   var inboxTab = 'Primary';
   var searchMode = false;
   var scanning = false;
@@ -1035,14 +1047,14 @@
       for (var k = 0; k < leaves.length; k++) {
         if (leaves[k].children.length) continue;
         var lt = (leaves[k].textContent || '').trim();
-        if (lt) { name = lt; break; }
+        if (lt && !STATUS_WORD.test(lt)) { name = lt; break; }
       }
       if (!name || l[0].indexOf(name) !== 0) name = l[0];
       if (!name) return;
       var rest = l.join(' ').slice(name.length).trim();
       var m = /^(.*?)\s*·\s*([^·]+)$/.exec(rest);
       var preview = m ? m[1] : rest;
-      var time = m ? m[2].trim() : '';
+      var time = m ? m[2].trim().replace(/\s+(Unread|Active now|Active)$/i, '') : '';
       var imgs = [];
       var all = row.querySelectorAll('img');
       for (var i = 0; i < all.length && imgs.length < 2; i++) {
