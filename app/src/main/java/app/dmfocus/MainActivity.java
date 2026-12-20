@@ -945,7 +945,48 @@ public class MainActivity extends Activity {
         }
     }
 
+    private android.webkit.PermissionRequest pendingMic;
+    private static final int MIC_REQUEST = 78;
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != MIC_REQUEST || pendingMic == null) return;
+        android.webkit.PermissionRequest r = pendingMic;
+        pendingMic = null;
+        if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            r.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+            r.deny();
+            Toast.makeText(this, R.string.mic_denied, Toast.LENGTH_LONG).show();
+        }
+    }
+
     private class FocusChromeClient extends WebChromeClient {
+        /** Voice messages: let Instagram's page use the microphone (asks you once). */
+        @Override
+        public void onPermissionRequest(android.webkit.PermissionRequest request) {
+            runOnUiThread(() -> {
+                boolean wantsMic = false;
+                for (String res : request.getResources()) {
+                    if (android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) wantsMic = true;
+                }
+                Uri origin = request.getOrigin();
+                if (!wantsMic || origin == null || !isInstagramHost(origin.getHost())) {
+                    request.deny();
+                    return;
+                }
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                } else {
+                    if (pendingMic != null) pendingMic.deny();
+                    pendingMic = request;
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, MIC_REQUEST);
+                }
+            });
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                          FileChooserParams params) {

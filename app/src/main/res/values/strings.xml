@@ -80,4 +80,5 @@
     <string name="notify_primary">Notify me about new Primary DMs</string>
     <string name="notify_primary_note">Checks every 15 minutes in the background, so alerts can be a few minutes late.</string>
     <string name="notify_channel">New messages</string>
+    <string name="mic_denied">Voice messages need microphone access. You can allow it in Android settings > Apps > DM Focus > Permissions.</string>
 </resources>
