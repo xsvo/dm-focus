@@ -2456,7 +2456,9 @@
     }).join('; ') : 'nothing';
     var startedBefore = uploads.started;
     setTimeout(function () {
-      if (uploads.started !== startedBefore && !uploads.failed) return; // it's sending
+      // Instagram puts the photo in the tray and waits for you to tap send,
+      // so only speak up if it actually refused an upload.
+      if (!uploads.failed) return;
       var msg = 'Photo picked (' + desc + ') but Instagram ' +
         (uploads.failed ? 'refused it: ' + uploads.log.slice(-2).join(' / ') : 'didn\u2019t start sending it.');
       uploads.failed = false;
