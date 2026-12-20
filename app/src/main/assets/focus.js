@@ -413,7 +413,7 @@
   window.__dmFocusSetCategories = function (list) {
     folders = list || [];
     foldersSig = '';
-    if (needIds() && onInbox()) setTimeout(function () { fetchThreadIds(true); }, 500);
+    if (needIds() && onInbox()) setTimeout(function () { fetchThreadIds(true); }, 2000);
     try { renderInbox(); } catch (e) {}
   };
 
@@ -1089,6 +1089,9 @@
   /** Scroll Instagram's hidden list from top to bottom once to load every chat. */
   function fullScan() {
     if (scanning || !onInbox()) return;
+    // Scrolling the whole list makes Instagram load every page of chats;
+    // do it at most once every 30 minutes per tab so we don't get throttled.
+    if (Date.now() - (tabData().scanned || 0) < 30 * 60 * 1000) return;
     var rows = igThreadRows();
     if (!rows.length) return;
     scanning = true;
@@ -1299,7 +1302,8 @@
   function fetchThreadIds(force) {
     if (idFetching || !window.fetch) return;
     var since = Date.now() - idFetchAt;
-    if (since < 30000 || (!force && since < 10 * 60 * 1000)) return;
+    if (since < 30 * 60 * 1000) return;
+    if (!force) return;
     idFetching = true;
     idFetchAt = Date.now();
     var learned = [];
@@ -1326,7 +1330,7 @@
                 imgs: u.profile_pic_url ? [u.profile_pic_url] : [] });
             }
           });
-          if (inbox.has_older && inbox.oldest_cursor && n < 10 && Object.keys(folderNames).length) {
+          if (inbox.has_older && inbox.oldest_cursor && n < 3 && Object.keys(folderNames).length) {
             setTimeout(function () { page(folder, inbox.oldest_cursor, n + 1, done); }, 400);
           } else done();
         })
@@ -1378,7 +1382,7 @@
         location.reload();
       })
       .catch(function () {});
-  }, 60000);
+  }, 5 * 60000);
 
   /** Which folder a row belongs to: by chat id first, display name as a fallback. */
   function folderOf(r) {

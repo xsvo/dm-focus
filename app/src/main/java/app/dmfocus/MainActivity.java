@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60_000) inboxStale = true;
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 180_000) inboxStale = true;
         pausedAt = 0;
         refreshInboxIfStale();
     }
