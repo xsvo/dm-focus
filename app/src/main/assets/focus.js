@@ -1065,7 +1065,7 @@
       var entry = {
         name: name, preview: preview, time: time, imgs: imgs,
         unread: isUnread(row, l), id: rowThreadId(row) || (data.rows[name] && data.rows[name].id) || '',
-        y: y
+        y: y, seenAt: Date.now()
       };
       var old = data.rows[name];
       if (!old || old.preview !== entry.preview || old.time !== entry.time || old.unread !== entry.unread ||
@@ -1207,7 +1207,8 @@
           var users = t.users || [];
           var imgs = users.slice(0, 2).map(function (u) { return u.profile_pic_url; }).filter(Boolean);
           var entry = { name: x.key, preview: apiPreview(t, viewer), time: t.last_activity_at ? relTime(t.last_activity_at) : '',
-            imgs: imgs, unread: unread, id: t.thread_id || '', y: old ? old.y : 0, apiOnly: true, apiAt: Date.now() };
+            imgs: imgs, unread: unread, id: t.thread_id || '', y: old ? old.y : 0, apiOnly: true, apiAt: Date.now(),
+            seenAt: Date.now() };
           if (!old || JSON.stringify([old.preview, old.time, old.unread, old.imgs]) !==
               JSON.stringify([entry.preview, entry.time, entry.unread, entry.imgs])) changed = true;
           data.rows[x.key] = entry;
@@ -1234,10 +1235,47 @@
       .catch(function () {});
   }
 
+  // "9m", "15h", "2d", "24w" -> seconds ago (null if there's no time).
+  function ageOf(time) {
+    var t = String(time || '').trim();
+    if (/^(now|just now)$/i.test(t)) return 0;
+    var m = /(\d+)\s*([smhdwy])\b/i.exec(t);
+    if (!m) return null;
+    var unit = { s: 1, m: 60, h: 3600, d: 86400, w: 604800, y: 31536000 }[m[2].toLowerCase()];
+    return +m[1] * unit;
+  }
+  function lastActive(r) {
+    if (r.ts) return r.ts;
+    var a = ageOf(r.time);
+    return a === null ? null : Date.now() - a * 1000;
+  }
+
+  // Newest chat first, by the time each row shows. Rows with the same time
+  // (e.g. two at "2d") keep Instagram's order; rows without a time go last.
   function sortedRows() {
     var data = tabData();
     return Object.keys(data.rows).map(function (n) { return data.rows[n]; })
-      .sort(function (a, b) { return a.y - b.y; });
+      .sort(function (a, b) {
+        var ta = lastActive(a), tb = lastActive(b);
+        if (ta !== null && tb !== null) {
+          var ba = ageBucket(a), bb = ageBucket(b);
+          if (ba !== bb) return ba - bb;
+          return a.y - b.y;
+        }
+        if (ta !== null) return -1;
+        if (tb !== null) return 1;
+        return a.y - b.y;
+      });
+  }
+  // Compare at the precision the row shows, so "2d" ties go by page order.
+  function ageBucket(r) {
+    var a = ageOf(r.time);
+    if (a === null) return (Date.now() - (r.ts || 0)) / 1000;
+    var m = /(\d+)\s*([smhdwy])/i.exec(r.time || '');
+    var unit = m ? { s: 1, m: 60, h: 3600, d: 86400, w: 604800, y: 31536000 }[m[2].toLowerCase()] : 1;
+    // Age as of now: the shown age plus however long ago we read it.
+    var since = r.seenAt ? (Date.now() - r.seenAt) / 1000 : 0;
+    return Math.floor((a + since) / unit) * unit;
   }
 
   function reportUnread() {
