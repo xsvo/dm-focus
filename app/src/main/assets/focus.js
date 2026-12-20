@@ -272,7 +272,7 @@
   function isRow(el) {
     if (!el.querySelector || !el.querySelector('img')) return false;
     var l = lines(el);
-    return l.length >= 2 && l.length <= 4 && (el.innerText || '').length < 300;
+    return l.length >= 2 && l.length <= 6 && (el.innerText || '').length < 400;
   }
 
   function findRows() {
@@ -284,6 +284,12 @@
       'a[href*="/direct/t/"], [role="button"], [role="listitem"], [role="link"]');
     var rows = [];
     for (var i = 0; i < cands.length; i++) if (isRow(cands[i])) rows.push(cands[i]);
+    // A box holding two or more rows is a container, not a row.
+    rows = rows.filter(function (r) {
+      var inner = 0;
+      for (var j = 0; j < rows.length; j++) if (rows[j] !== r && r.contains(rows[j]) && isThreadRow(rows[j])) inner++;
+      return inner < 2;
+    });
     // Keep the outermost element of each row.
     return rows.filter(function (r) {
       for (var j = 0; j < rows.length; j++) if (rows[j] !== r && rows[j].contains(r)) return false;
@@ -1112,7 +1118,11 @@
         // Done: forget chats that no longer exist, then back to the top.
         var data = tabData();
         if (still >= 3) {
-          Object.keys(data.rows).forEach(function (n) { if (!seen[n]) delete data.rows[n]; });
+          Object.keys(data.rows).forEach(function (n) {
+            var r = data.rows[n];
+            if (r.apiOnly && Date.now() - (r.apiAt || 0) < 30 * 60 * 1000) return;
+            if (!seen[n]) delete data.rows[n];
+          });
         }
         data.scanned = Date.now();
         saveInbox();
@@ -1126,6 +1136,90 @@
       setTimeout(step, 350);
     }
     setTimeout(step, 300);
+  }
+
+  // Instagram's own list of the newest chats, straight from its inbox data.
+  // Fills in any chat the page hasn't drawn (new or unread ones included),
+  // placed in Instagram's order among the rows we already have.
+  var apiAt = {};
+  function relTime(us) {
+    var sec = Math.max(0, (Date.now() - us / 1000) / 1000);
+    if (sec < 60) return 'now';
+    if (sec < 3600) return Math.floor(sec / 60) + 'm';
+    if (sec < 86400) return Math.floor(sec / 3600) + 'h';
+    if (sec < 604800) return Math.floor(sec / 86400) + 'd';
+    return Math.floor(sec / 604800) + 'w';
+  }
+  function apiPreview(t, viewer) {
+    var it = (t.items || [])[0];
+    if (!it) return '';
+    var me = viewer && String(it.user_id) === String(viewer);
+    var who = me ? 'You' : (((t.users || [])[0] || {}).full_name || '').split(' ')[0] || 'They';
+    if (it.item_type === 'text' && it.text) return (me ? 'You: ' : '') + it.text;
+    if (it.item_type === 'like') return who + ' sent a \u2764\ufe0f';
+    return who + ' sent an attachment.';
+  }
+  function apiRefresh(force) {
+    var tab = inboxTab;
+    if (!window.fetch || (tab !== 'Primary' && tab !== 'General')) return;
+    if (!force && Date.now() - (apiAt[tab] || 0) < 90000) return;
+    apiAt[tab] = Date.now();
+    fetch('/api/v1/direct_v2/inbox/?persistentBadging=true&limit=20&thread_message_limit=1&folder=' + (tab === 'Primary' ? 0 : 1),
+      { credentials: 'include', headers: {
+        'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (j) {
+        var threads = j && j.inbox && j.inbox.threads;
+        if (!threads || !threads.length) return;
+        var viewer = j.viewer && j.viewer.pk;
+        var data = inboxData[tab] || (inboxData[tab] = { rows: {}, scanned: 0 });
+        var byId = {};
+        Object.keys(data.rows).forEach(function (k) { if (data.rows[k].id) byId[data.rows[k].id] = k; });
+        var list = threads.map(function (t) {
+          var title = (t.thread_title || '').trim();
+          var key = (t.thread_id && byId[t.thread_id]) || title;
+          return { t: t, key: key };
+        }).filter(function (x) { return x.key; });
+        var changed = false;
+        list.forEach(function (x) {
+          var t = x.t, old = data.rows[x.key];
+          var last = (t.items || [])[0];
+          var seenBy = t.last_seen_at && viewer && t.last_seen_at[viewer];
+          var unread = !!last && String(last.user_id) !== String(viewer) &&
+            (t.read_state === 1 || (!!seenBy && seenBy.item_id !== last.item_id));
+          if (old && !old.apiOnly) {
+            // The page has drawn this chat: trust what it shows.
+            if (!old.id && t.thread_id) { old.id = t.thread_id; changed = true; }
+            return;
+          }
+          var users = t.users || [];
+          var imgs = users.slice(0, 2).map(function (u) { return u.profile_pic_url; }).filter(Boolean);
+          var entry = { name: x.key, preview: apiPreview(t, viewer), time: t.last_activity_at ? relTime(t.last_activity_at) : '',
+            imgs: imgs, unread: unread, id: t.thread_id || '', y: old ? old.y : 0, apiOnly: true, apiAt: Date.now() };
+          if (!old || JSON.stringify([old.preview, old.time, old.unread, old.imgs]) !==
+              JSON.stringify([entry.preview, entry.time, entry.unread, entry.imgs])) changed = true;
+          data.rows[x.key] = entry;
+          rememberCard(entry);
+        });
+        // Place chats the page hasn't drawn just before the next one it has.
+        for (var i = 0; i < list.length; i++) {
+          var r = data.rows[list[i].key];
+          if (!r.apiOnly) continue;
+          var y = null;
+          for (var k = i + 1; k < list.length && y === null; k++) {
+            var nr = data.rows[list[k].key];
+            if (!nr.apiOnly) y = nr.y - (k - i);
+          }
+          for (var k2 = i - 1; k2 >= 0 && y === null; k2--) {
+            var pr = data.rows[list[k2].key];
+            if (!pr.apiOnly) y = pr.y + (i - k2);
+          }
+          if (y === null) y = -1000 + i;
+          if (r.y !== y) { r.y = y; changed = true; }
+        }
+        if (changed) { saveInbox(); renderInbox(); }
+      })
+      .catch(function () {});
   }
 
   function sortedRows() {
@@ -1353,36 +1447,6 @@
     });
   }
 
-  // Safety net: every minute, ask Instagram for the newest few chats. If one
-  // is missing from the list, Instagram's page has gone stale: reload it
-  // (the list redraws from the saved copy straight away).
-  setInterval(function () {
-    if (!onInbox() || document.hidden || !window.fetch || listBusy()) return;
-    if (inboxTab !== 'Primary' && inboxTab !== 'General') return;
-    var tab = inboxTab;
-    fetch('/api/v1/direct_v2/inbox/?persistentBadging=true&limit=5&thread_message_limit=1&folder=' + (tab === 'Primary' ? 0 : 1),
-      { credentials: 'include', headers: {
-        'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } })
-      .then(function (res) { return res.ok ? res.json() : null; })
-      .then(function (j) {
-        var threads = j && j.inbox && j.inbox.threads;
-        if (!threads || !onInbox() || inboxTab !== tab) return;
-        var rows = tabData().rows;
-        var tried = {};
-        try { tried = JSON.parse(sessionStorage.getItem('dmfStaleTried') || '{}'); } catch (e) {}
-        var missing = threads.slice(0, 3).filter(function (t) {
-          var title = (t.thread_title || '').trim();
-          if (!title || rows[title]) return false;
-          for (var k in rows) if (rows[k].id && rows[k].id === t.thread_id) return false;
-          return !tried[title];
-        });
-        if (!missing.length) return;
-        missing.forEach(function (t) { tried[(t.thread_title || '').trim()] = Date.now(); });
-        try { sessionStorage.setItem('dmfStaleTried', JSON.stringify(tried)); } catch (e) {}
-        location.reload();
-      })
-      .catch(function () {});
-  }, 5 * 60000);
 
   /** Which folder a row belongs to: by chat id first, display name as a fallback. */
   function folderOf(r) {
@@ -1687,10 +1751,12 @@
       // Arrived at the inbox: draw from memory straight away, then refresh.
       renderInbox();
       setTimeout(fullScan, 800);
+      setTimeout(function () { apiRefresh(true); }, 600);
       setTimeout(function () { fetchThreadIds(needIds()); }, 300);
     }
     lastInbox = now;
     if (!now) { updateOverlayVisibility(); return; }
+    if (!document.hidden) apiRefresh(false);
     if (!scanning && scrapeInbox()) renderInbox();
     else renderInbox();
     updateOverlayVisibility();
