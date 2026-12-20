@@ -2093,14 +2093,29 @@
   // look for Instagram's own file picker for stories (or the small "+" on
   // your picture) and use that to start a new one.
   function storyFileInput(t) {
-    for (var a = t, n = 0; a && n < 8; a = a.parentElement, n++) {
+    for (var a = t, n = 0; a && n < 12; a = a.parentElement, n++) {
       var ins = a.querySelectorAll ? a.querySelectorAll('input[type="file"]') : [];
       for (var i = 0; i < ins.length; i++) {
         var acc = ins[i].getAttribute('accept') || '';
         if (!acc || /image/.test(acc)) return ins[i];
       }
     }
+    // Otherwise any image picker on the page that isn't inside a dialog.
+    var all = document.querySelectorAll('input[type="file"]');
+    for (var j = 0; j < all.length; j++) {
+      var ac = all[j].getAttribute('accept') || '';
+      if ((!ac || /image/.test(ac)) && !all[j].closest('[role="dialog"]')) return all[j];
+    }
     return null;
+  }
+  function describeStoryTarget(t) {
+    var ins = document.querySelectorAll('input[type="file"]');
+    var acc = [];
+    for (var i = 0; i < ins.length; i++) acc.push(ins[i].getAttribute('accept') || 'any');
+    var a = t && t.closest && t.closest('a[href]');
+    return 'Pickers on page: ' + ins.length + (acc.length ? ' (' + acc.join(' | ').slice(0, 120) + ')' : '') +
+      '. Story button: ' + (t ? (t.tagName.toLowerCase() + (a ? ' \u2192 ' + a.getAttribute('href') : '') +
+      ' "' + ((t.getAttribute && t.getAttribute('aria-label')) || (t.innerText || '').trim()).slice(0, 40) + '"') : 'none');
   }
   function storyPlus(t) {
     var els = t.querySelectorAll ? t.querySelectorAll('[aria-label], svg') : [];
@@ -2115,12 +2130,21 @@
   function tapStory() {
     var t = createTargets.story;
     if (!t) return;
+    createNote = '';
     bridge(function (b) { b.storyRequested(); });
     storyTapAt = Date.now();
     var input = storyFileInput(t);
     if (input) { input.click(); return; }
     var plus = storyPlus(t);
     if (plus) { plus.click(); return; }
+    // The button leads to your live story: don't open it, say what we found.
+    var link = t.closest && t.closest('a[href*="/stories/"]');
+    if (link || (t.querySelector && t.querySelector('a[href*="/stories/"]'))) {
+      storyTapAt = 0;
+      createNote = 'Couldn\u2019t find Instagram\u2019s \u201cnew story\u201d picker while a story is live. ' +
+        'Please screenshot this for me. ' + describeStoryTarget(t);
+      return;
+    }
     var img = t.querySelector && t.querySelector('img');
     (img || t).click();
   }
@@ -2130,7 +2154,8 @@
     if (location.pathname.indexOf('/stories/') === 0 && inCreateMode()) {
       storyTapAt = 0;
       storyBounce = true;
-      createNote = 'Instagram opened your live story instead of a new one. Try again; if it keeps happening, tell me.';
+      createNote = 'Instagram opened your live story instead of a new one. Please screenshot this for me. ' +
+        describeStoryTarget(createTargets.story);
       history.back();
     }
   }, 200);
