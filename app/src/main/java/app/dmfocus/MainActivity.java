@@ -1153,6 +1153,9 @@ public class MainActivity extends Activity {
             }
             fileCallback.onReceiveValue(picked);
             fileCallback = null;
+            if (picked != null) {
+                webView.evaluateJavascript("window.__dmfPicked && window.__dmfPicked(" + picked.length + ")", null);
+            }
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
@@ -1249,6 +1252,14 @@ public class MainActivity extends Activity {
         public void repostToStory(float left, float top, float width, float height,
                                   String author, String videoUrl) {
             runOnUiThread(() -> captureForRepost(left, top, width, height, author, videoUrl));
+        }
+
+        @JavascriptInterface
+        public void notice(String text) {
+            runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(text)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show());
         }
 
         @JavascriptInterface

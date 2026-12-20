@@ -2432,6 +2432,38 @@
     }
   }, true);
 
+  var lastFileChange = 0;
+  window.__dmfPicked = function (n) {
+    var at = Date.now();
+    setTimeout(function () {
+      if (lastFileChange >= at - 500) return;
+      bridge(function (b) {
+        if (b.notice) b.notice('The app handed ' + n + ' photo(s) to Instagram, but the page never received them.');
+      });
+    }, 3000);
+  };
+
+  // Chat photos: report what happened after you pick one, so a failed send
+  // isn't silent.
+  document.addEventListener('change', function (e) {
+    var inp = e.target;
+    if (!inp || inp.type !== 'file') return;
+    lastFileChange = Date.now();
+    if (location.pathname.indexOf('/direct/') !== 0) return;
+    var files = inp.files || [];
+    var desc = files.length ? Array.prototype.map.call(files, function (f) {
+      return (f.type || 'no type') + ', ' + Math.round(f.size / 1024) + ' KB';
+    }).join('; ') : 'nothing';
+    var startedBefore = uploads.started;
+    setTimeout(function () {
+      if (uploads.started !== startedBefore && !uploads.failed) return; // it's sending
+      var msg = 'Photo picked (' + desc + ') but Instagram ' +
+        (uploads.failed ? 'refused it: ' + uploads.log.slice(-2).join(' / ') : 'didn\u2019t start sending it.');
+      uploads.failed = false;
+      bridge(function (b) { if (b.notice) b.notice(msg); });
+    }, 8000);
+  }, true);
+
   addStyle();
   document.addEventListener('DOMContentLoaded', addStyle);
   setInterval(function () { addStyle(); markReel(); }, 1000);
