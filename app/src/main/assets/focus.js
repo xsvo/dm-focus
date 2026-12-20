@@ -2457,7 +2457,8 @@
     var startedBefore = uploads.started;
     setTimeout(function () {
       // Instagram puts the photo in the tray and waits for you to tap send,
-      // so only speak up if it actually refused an upload.
+      // so only speak up if it actually refused an upload, or dropped a
+      // video it didn't want.
       if (!uploads.failed) return;
       var msg = 'Photo picked (' + desc + ') but Instagram ' +
         (uploads.failed ? 'refused it: ' + uploads.log.slice(-2).join(' / ') : 'didn\u2019t start sending it.');
