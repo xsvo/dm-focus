@@ -339,11 +339,21 @@ public class MainActivity extends Activity {
         videoButton = barButton(R.drawable.ic_video, R.string.nav_video, v -> pickVideoForChat());
         videoButton.setVisibility(View.GONE);
         bar.addView(videoButton);
+        bar.addView(barButton(R.drawable.ic_heart, R.string.nav_activity, v -> openActivity()));
         ImageButton profile = barButton(R.drawable.ic_profile, R.string.nav_profile, v -> openProfile());
         profile.setOnLongClickListener(v -> { askUsername(); return true; });
         bar.addView(profile);
         updateFeedButton();
         return bar;
+    }
+
+    /** Instagram's notifications (likes, comments, follows, follow requests). */
+    private void openActivity() {
+        if (currentTab != null) selectTab(null);
+        webView.evaluateJavascript("(function(){var a=document.querySelector('a[href^=\"/notifications\"],"
+                + "a[href^=\"/accounts/activity\"]');if(a){a.click();return true}return false})()", value -> {
+            if (!"true".equals(value)) webView.loadUrl("https://www.instagram.com/notifications/");
+        });
     }
 
     /** Go to the inbox the way Instagram's own DM button does (no full reload), if it can. */

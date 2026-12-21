@@ -81,6 +81,7 @@
     <string name="notify_primary_note">Checks every 15 minutes in the background, so alerts can be a few minutes late.</string>
     <string name="notify_channel">New messages</string>
     <string name="mic_denied">Voice messages need microphone access. You can allow it in Android settings > Apps > DM Focus > Permissions.</string>
+    <string name="nav_activity">Notifications</string>
     <string name="nav_video">Send a video</string>
     <string name="video_title">Send this video?</string>
     <string name="video_message">Experimental: Instagram\'s mobile website can\'t send videos, so DM Focus uploads it the way the desktop site does. Up to 100 MB.</string>

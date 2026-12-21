@@ -10,8 +10,8 @@ android {
         applicationId "app.dmfocus"
         minSdk 26
         targetSdk 35
-        versionCode 58
-        versionName "6.7-test"
+        versionCode 59
+        versionName "6.8-test"
     }
 
     buildTypes {
