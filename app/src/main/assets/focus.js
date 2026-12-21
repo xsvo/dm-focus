@@ -1929,6 +1929,8 @@
     'html.dmfocus-create body * { visibility: hidden !important; }' +
     'html.dmfocus-create .dmfocus-keep, html.dmfocus-create .dmfocus-keep *,' +
     'html.dmfocus-create [role="dialog"], html.dmfocus-create [role="dialog"] *,' +
+    'html.dmfocus-create [role="menu"], html.dmfocus-create [role="menu"] *,' +
+    'html.dmfocus-create [role="listbox"], html.dmfocus-create [role="listbox"] *,' +
     'html.dmfocus-create #dmfocus-create-hint, html.dmfocus-create #dmfocus-create-hint *,' +
     'html.dmfocus-create #dmf-posting' +
     '{ visibility: visible !important; }' +
@@ -2224,9 +2226,61 @@
     }
   }, 200);
 
-  function tapPost() {
-    if (createTargets.post) createTargets.post.click();
+  // Instagram's "New post" can open a small menu (Post / Live / ...) first
+  // instead of the photo picker. Our panel used to cover that menu, so the
+  // button looked dead. Now we step aside, tap "Post" in that menu for you,
+  // and say what we found if nothing opens.
+  var postTapAt = 0, postMenuDone = false, pickerOpened = false;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && postTapAt && Date.now() - postTapAt < 8000) pickerOpened = true;
+  });
+  function postMenuItem() {
+    var leaves = document.querySelectorAll('span, div, a, button');
+    for (var i = 0; i < leaves.length; i++) {
+      var el = leaves[i];
+      if (el.children.length > 1) continue;
+      if (!/^Post$/i.test((el.textContent || '').trim())) continue;
+      if (el.closest('#dmfocus-create-hint, article')) continue;
+      var r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      var c = clickable(el);
+      if (createTargets.post && (c === createTargets.post || createTargets.post.contains(c))) continue;
+      return c;
+    }
+    return null;
   }
+  function tapPost() {
+    var t = createTargets.post;
+    if (!t) return;
+    createNote = '';
+    postTapAt = Date.now();
+    postMenuDone = false;
+    pickerOpened = false;
+    t.click();
+  }
+  setInterval(function () {
+    if (!postTapAt) return;
+    var age = Date.now() - postTapAt;
+    if (pickerOpened || age > 8000) { postTapAt = 0; return; }
+    if (!postMenuDone) {
+      var item = postMenuItem();
+      if (item) { postMenuDone = true; item.click(); return; }
+    }
+    if (age > 3500 && !document.querySelector('[role="dialog"]') &&
+        (location.pathname === '/' || location.pathname === '')) {
+      var t = createTargets.post;
+      var a = t && t.closest && t.closest('a[href]');
+      var ins = document.querySelectorAll('input[type="file"]');
+      var acc = [];
+      for (var i = 0; i < ins.length; i++) acc.push(ins[i].getAttribute('accept') || 'any');
+      createNote = 'Instagram\u2019s post screen didn\u2019t open. Please screenshot this for me. Post button: ' +
+        (t ? t.tagName.toLowerCase() + (a ? ' \u2192 ' + a.getAttribute('href') : '') + ' "' +
+          ((t.getAttribute('aria-label') || t.innerText || '').trim()).slice(0, 30) + '"' : 'none') +
+        '. Menu: ' + (postMenuDone ? 'tapped Post' : 'none seen') +
+        '. Pickers: ' + ins.length + (acc.length ? ' (' + acc.join(' | ').slice(0, 120) + ')' : '');
+      postTapAt = 0;
+    }
+  }, 150);
 
   function bigButton(label, sub, onTap) {
     var b = document.createElement('button');
@@ -2250,7 +2304,8 @@
     }
     findCreateTargets();
     // Hide the panel while Instagram's own create screens are open.
-    var dialogOpen = !!document.querySelector('[role="dialog"]');
+    var dialogOpen = !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') ||
+      (postTapAt && Date.now() - postTapAt < 3500);
     if (!panel && document.body) {
       panel = document.createElement('div');
       panel.id = 'dmfocus-create-hint';

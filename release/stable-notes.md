@@ -10,12 +10,12 @@ Download `DMFocus.apk` below and open it on your Android phone to install.
 - Quick reactions: hold a message.
 - Photos and voice messages in chats.
 - Stories, with the DM Focus story editor (text, fonts, sizes, backing box, background colour, extra photos, save to phone).
-- Posts.
 - Add a post or reel to your story from the share menu.
 - An optional following-only feed on days and times you choose.
 - Optional notifications for new Primary DMs.
 
 ### Not working yet
 - **Sending videos in DMs.** Instagram's mobile website only accepts photos in chats.
+- **Posts.** The Post button on the create screen doesn't open Instagram's post screen yet. Stories work.
 
 Newer builds after this one are test builds (marked pre-release) until they're confirmed working.
