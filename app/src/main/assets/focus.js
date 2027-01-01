@@ -674,6 +674,331 @@
   }
 
   setInterval(cleanFeed, 700);
+  // ---------------------------------------------------- feed categories
+  // On the following feed: a row of pills (All, Friends, Following, your
+  // own). Friends starts as your mutuals, Following as accounts you follow
+  // that don't follow you back; add or remove anyone by hand. Your own posts
+  // never show. Who-follows-who is fetched only the first time it's needed
+  // or when you tap Refresh, slowly, so Instagram isn't flooded.
+  var FC_KEY = 'dmfFeedCats_v1', FG_KEY = 'dmfGraph_v1', FSEL_KEY = 'dmfFeedSel';
+  function fcLoad(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+  function fcSave(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function fcCats() {
+    var c = fcLoad(FC_KEY, null);
+    if (!c || !c.length) {
+      c = [{ id: 'friends', name: 'Friends', auto: 'mutual', add: [], remove: [] },
+           { id: 'following', name: 'Following', auto: 'oneway', add: [], remove: [] }];
+      fcSave(FC_KEY, c);
+    }
+    return c;
+  }
+  var fcGraph = fcLoad(FG_KEY, null);
+  var fcVersion = 0, fcLoading = false, fcStatus = '';
+  function fcMe() {
+    var u = rememberedUser;
+    try { if (!u && window.DMFocus && window.DMFocus.username) u = window.DMFocus.username() || ''; } catch (e) {}
+    return (u || (fcGraph && fcGraph.meName) || '').toLowerCase();
+  }
+  function fcAutoSet(kind) {
+    var s = {};
+    if (!fcGraph) return s;
+    var fol = {};
+    fcGraph.followers.forEach(function (u) { fol[u] = 1; });
+    fcGraph.following.forEach(function (p) {
+      var mutual = !!fol[p.u];
+      if ((kind === 'mutual' && mutual) || (kind === 'oneway' && !mutual)) s[p.u] = 1;
+    });
+    return s;
+  }
+  function fcMembers(cat) {
+    var s = cat.auto ? fcAutoSet(cat.auto) : {};
+    (cat.add || []).forEach(function (u) { s[u] = 1; });
+    (cat.remove || []).forEach(function (u) { delete s[u]; });
+    return s;
+  }
+  function fcSelected() {
+    var id = localStorage.getItem(FSEL_KEY) || 'all';
+    var cats = fcCats();
+    for (var i = 0; i < cats.length; i++) if (cats[i].id === id) return cats[i];
+    return null;
+  }
+
+  function fcHeaders() {
+    return { 'X-IG-App-ID': '936619743392459', 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' };
+  }
+  function fcGet(url) {
+    return fetch(url, { headers: fcHeaders(), credentials: 'include' }).then(function (r) {
+      if (!r.ok) throw new Error('Instagram said ' + r.status);
+      return r.json();
+    });
+  }
+  function fcWait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  function fcMyId() {
+    var m = /(?:^|;\s*)ds_user_id=(\d+)/.exec(document.cookie);
+    if (m) return Promise.resolve(m[1]);
+    var me = fcMe();
+    if (!me) return Promise.reject(new Error('Open your DMs once so the app learns your username.'));
+    return fcGet('/api/v1/users/web_profile_info/?username=' + encodeURIComponent(me))
+      .then(function (j) { return j.data.user.id; });
+  }
+  function fcPages(id, which, maxPages, onPage) {
+    var out = [];
+    function page(maxId, n) {
+      var url = '/api/v1/friendships/' + id + '/' + which + '/?count=200' + (maxId ? '&max_id=' + encodeURIComponent(maxId) : '');
+      return fcGet(url).then(function (j) {
+        (j.users || []).forEach(function (u) { out.push(u); });
+        onPage(out.length);
+        if (!j.next_max_id || n + 1 >= maxPages) return out;
+        return fcWait(1500 + Math.random() * 1000).then(function () { return page(j.next_max_id, n + 1); });
+      });
+    }
+    return page('', 0);
+  }
+  function fcRefreshGraph() {
+    if (fcLoading) return;
+    fcLoading = true;
+    fcStatus = 'Loading who you follow\u2026';
+    fcRender();
+    fcMyId().then(function (id) {
+      return fcPages(id, 'following', 30, function (n) { fcStatus = 'Loading who you follow\u2026 ' + n; fcRender(); })
+        .then(function (following) {
+          return fcWait(2000).then(function () {
+            return fcPages(id, 'followers', 40, function (n) { fcStatus = 'Loading your followers\u2026 ' + n; fcRender(); });
+          }).then(function (followers) {
+            fcGraph = {
+              at: Date.now(), me: id, meName: fcMe(),
+              following: following.map(function (u) { return { u: (u.username || '').toLowerCase(), n: u.full_name || '' }; }),
+              followers: followers.map(function (u) { return (u.username || '').toLowerCase(); })
+            };
+            fcSave(FG_KEY, fcGraph);
+            fcStatus = '';
+          });
+        });
+    }).catch(function (e) {
+      fcStatus = 'Couldn\u2019t load who you follow: ' + (e && e.message || e) + '. Try Refresh later.';
+    }).then(function () {
+      fcLoading = false;
+      fcVersion++;
+      fcRender();
+      fcEditorRefresh();
+    });
+  }
+
+  function fcAuthor(article) {
+    var links = article.querySelectorAll('a[href]');
+    var first = '';
+    for (var i = 0; i < links.length && i < 12; i++) {
+      var m = /^\/([A-Za-z0-9._]{1,30})\/$/.exec(links[i].getAttribute('href') || '');
+      if (!m || /^(explore|reels|direct|accounts|stories|p|reel)$/i.test(m[1])) continue;
+      var name = m[1].toLowerCase();
+      if ((links[i].textContent || '').trim().toLowerCase() === name) return name;
+      if (!first) first = name;
+    }
+    return first;
+  }
+
+  function fcApply() {
+    var cat = fcSelected();
+    var members = cat ? fcMembers(cat) : null;
+    var needGraph = cat && cat.auto && !fcGraph;
+    var me = fcMe();
+    var sig = (cat ? cat.id : 'all') + ':' + fcVersion + ':' + me;
+    var posts = document.querySelectorAll('article');
+    for (var i = 0; i < posts.length; i++) {
+      var a = posts[i];
+      if (a.getAttribute('data-dmf-cat') === sig) continue;
+      if (a.getAttribute('data-dmfocus-feed') === 'hidden') { a.setAttribute('data-dmf-cat', sig); continue; }
+      var who = fcAuthor(a);
+      if (!who) continue; // not drawn yet; try again next tick
+      var hide = (me && who === me) || (members && !needGraph && !members[who]);
+      a.style.display = hide ? 'none' : '';
+      a.setAttribute('data-dmf-cat', sig);
+    }
+  }
+
+  function fcPill(label, on, tap) {
+    var b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = 'flex:none;margin:0 6px 0 0;padding:7px 14px;border-radius:18px;border:0;white-space:nowrap;' +
+      'font:600 14px -apple-system,Roboto,sans-serif;' +
+      (on ? 'background:#F2F5F8;color:#0C1014;' : 'background:#262C33;color:#F2F5F8;');
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); tap(); });
+    return b;
+  }
+  function fcSelect(id) {
+    localStorage.setItem(FSEL_KEY, id);
+    fcVersion++;
+    var cat = fcSelected();
+    if (cat && cat.auto && !fcGraph) fcRefreshGraph();
+    fcRender();
+    window.scrollTo(0, 0);
+  }
+  var fcBarSig = '';
+  function fcRender() {
+    var bar = document.getElementById('dmf-feedcats');
+    var on = isFollowingFeed(location.pathname, location.search) && feedAllowed();
+    document.documentElement.classList.toggle('dmf-feedcats-on', !!on);
+    if (!on) { if (bar) bar.remove(); fcBarSig = ''; return; }
+    if (!document.body) return;
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'dmf-feedcats';
+      bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483640;background:#0C1014;' +
+        'padding:8px 10px;border-bottom:1px solid #262C33;';
+      document.body.appendChild(bar);
+    }
+    var sel = fcSelected();
+    var cats = fcCats();
+    var sig = (sel ? sel.id : 'all') + '|' + cats.map(function (c) { return c.id + c.name; }).join(',') + '|' + fcStatus;
+    if (sig === fcBarSig) return;
+    fcBarSig = sig;
+    bar.innerHTML = '';
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;overflow-x:auto;-webkit-overflow-scrolling:touch;';
+    row.appendChild(fcPill('All', !sel, function () { fcSelect('all'); }));
+    cats.forEach(function (c) { row.appendChild(fcPill(c.name, sel && sel.id === c.id, function () { fcSelect(c.id); })); });
+    row.appendChild(fcPill('\uFF0B New', false, function () {
+      var c = { id: 'c' + Date.now(), name: 'New category', auto: null, add: [], remove: [] };
+      var all = fcCats(); all.push(c); fcSave(FC_KEY, all);
+      fcSelect(c.id);
+      fcOpenEditor(c.id);
+    }));
+    if (sel) row.appendChild(fcPill('\u270E Edit', false, function () { fcOpenEditor(sel.id); }));
+    bar.appendChild(row);
+    if (fcStatus) {
+      var st = document.createElement('div');
+      st.textContent = fcStatus;
+      st.style.cssText = 'color:#A8B3BD;font:13px -apple-system,Roboto,sans-serif;margin-top:6px;';
+      bar.appendChild(st);
+    }
+  }
+
+  // The editor: tick who belongs in a category.
+  var fcEditing = null;
+  function fcEditorRefresh() { if (fcEditing) fcOpenEditor(fcEditing); }
+  function fcOpenEditor(id) {
+    var cats = fcCats(), cat = null;
+    for (var i = 0; i < cats.length; i++) if (cats[i].id === id) cat = cats[i];
+    if (!cat) return;
+    fcEditing = id;
+    var old = document.getElementById('dmf-feedcat-editor');
+    var query = old ? (old.querySelector('input[type=search]') || {}).value || '' : '';
+    if (old) old.remove();
+    var box = document.createElement('div');
+    box.id = 'dmf-feedcat-editor';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483645;background:#0C1014;color:#F2F5F8;' +
+      'display:flex;flex-direction:column;font:15px -apple-system,Roboto,sans-serif;';
+    function save() {
+      var all = fcCats();
+      for (var i = 0; i < all.length; i++) if (all[i].id === cat.id) all[i] = cat;
+      fcSave(FC_KEY, all);
+      fcVersion++;
+    }
+    var top = document.createElement('div');
+    top.style.cssText = 'display:flex;align-items:center;padding:10px;gap:8px;border-bottom:1px solid #262C33;';
+    var name = document.createElement('input');
+    name.value = cat.name;
+    name.style.cssText = 'flex:1;min-width:0;background:#262C33;color:#F2F5F8;border:0;border-radius:10px;padding:10px;font:600 16px sans-serif;';
+    name.addEventListener('input', function () { cat.name = name.value.trim() || 'Untitled'; save(); });
+    top.appendChild(name);
+    if (!cat.auto) {
+      top.appendChild(fcPill('Delete', false, function () {
+        fcSave(FC_KEY, fcCats().filter(function (c) { return c.id !== cat.id; }));
+        box.remove(); fcEditing = null; fcSelect('all');
+      }));
+    }
+    top.appendChild(fcPill('Done', true, function () { box.remove(); fcEditing = null; fcVersion++; fcBarSig = ''; fcRender(); }));
+    box.appendChild(top);
+
+    var info = document.createElement('div');
+    info.style.cssText = 'padding:8px 12px;color:#A8B3BD;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+    var txt = document.createElement('span');
+    var days = fcGraph ? Math.floor((Date.now() - fcGraph.at) / 86400000) : -1;
+    txt.textContent = fcLoading ? fcStatus :
+      (fcGraph ? 'Who you follow, as of ' + (days < 1 ? 'today' : days + ' day' + (days === 1 ? '' : 's') + ' ago') + '.' :
+        'The app hasn\u2019t loaded who you follow yet.') +
+      (cat.auto === 'mutual' ? ' Starts with everyone who follows you back.' :
+        cat.auto === 'oneway' ? ' Starts with accounts that don\u2019t follow you back.' : ' Tick who you want in it.');
+    info.appendChild(txt);
+    if (!fcLoading) info.appendChild(fcPill(fcGraph ? 'Refresh' : 'Load', false, fcRefreshGraph));
+    box.appendChild(info);
+
+    var search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = 'Search people you follow';
+    search.value = query;
+    search.style.cssText = 'margin:0 10px 8px;background:#262C33;color:#F2F5F8;border:0;border-radius:10px;padding:10px;font:15px sans-serif;';
+    box.appendChild(search);
+
+    var list = document.createElement('div');
+    list.style.cssText = 'flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 6px 20px;';
+    box.appendChild(list);
+
+    function drawList() {
+      list.innerHTML = '';
+      var members = fcMembers(cat);
+      var auto = cat.auto ? fcAutoSet(cat.auto) : {};
+      var fol = {};
+      if (fcGraph) fcGraph.followers.forEach(function (u) { fol[u] = 1; });
+      var people = (fcGraph ? fcGraph.following.slice() : []);
+      // Hand-added names that aren't in the list (yet).
+      (cat.add || []).forEach(function (u) {
+        if (!people.some(function (p) { return p.u === u; })) people.push({ u: u, n: '' });
+      });
+      var q = search.value.trim().toLowerCase().replace(/^@/, '');
+      if (q) people = people.filter(function (p) { return p.u.indexOf(q) >= 0 || p.n.toLowerCase().indexOf(q) >= 0; });
+      people.sort(function (a, b) { return (members[b.u] ? 1 : 0) - (members[a.u] ? 1 : 0) || (a.u < b.u ? -1 : 1); });
+      if (q && /^[a-z0-9._]{1,30}$/.test(q) && !people.some(function (p) { return p.u === q; })) {
+        people.unshift({ u: q, n: 'Add by username' });
+      }
+      people.slice(0, 400).forEach(function (p) {
+        var row = document.createElement('label');
+        row.style.cssText = 'display:flex;align-items:center;gap:12px;padding:10px 8px;border-bottom:1px solid #1A1F24;';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!members[p.u];
+        cb.style.cssText = 'width:22px;height:22px;flex:none;';
+        cb.addEventListener('change', function () {
+          cat.add = (cat.add || []).filter(function (u) { return u !== p.u; });
+          cat.remove = (cat.remove || []).filter(function (u) { return u !== p.u; });
+          if (cb.checked && !auto[p.u]) cat.add.push(p.u);
+          if (!cb.checked && auto[p.u]) cat.remove.push(p.u);
+          save();
+        });
+        var t = document.createElement('div');
+        t.style.cssText = 'min-width:0;';
+        t.innerHTML = '<div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
+          '<div style="color:#A8B3BD;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>';
+        t.children[0].textContent = '@' + p.u;
+        t.children[1].textContent = (p.n ? p.n + ' \u00B7 ' : '') +
+          (!fcGraph ? '' : fol[p.u] ? 'follows you back' : 'doesn\u2019t follow you back');
+        row.appendChild(cb);
+        row.appendChild(t);
+        list.appendChild(row);
+      });
+      if (!people.length) {
+        var e = document.createElement('div');
+        e.style.cssText = 'padding:20px;color:#A8B3BD;text-align:center;';
+        e.textContent = fcGraph ? 'Nobody matches.' : 'Tap Load to see the people you follow, or type a username above.';
+        list.appendChild(e);
+      }
+    }
+    search.addEventListener('input', drawList);
+    drawList();
+    document.body.appendChild(box);
+  }
+
+  setInterval(function () {
+    try {
+      fcRender();
+      if (!document.getElementById('dmf-feedcats')) {
+        var ed = document.getElementById('dmf-feedcat-editor');
+        if (ed) { ed.remove(); fcEditing = null; }
+        return;
+      }
+      fcApply();
+    } catch (e) {}
+  }, 500);
   // Long-press a chat in the inbox to choose its category.
   function rowAt(target) {
     var el = target;
@@ -1926,6 +2251,7 @@
     '{ display: none !important; }' +
     // Keep a single reel from scrolling into the next one.
     // Create mode: hide the whole page, then show only the kept buttons.
+    'html.dmf-feedcats-on body { padding-top: 56px !important; }' +
     'html.dmfocus-create body * { visibility: hidden !important; }' +
     'html.dmfocus-create .dmfocus-keep, html.dmfocus-create .dmfocus-keep *,' +
     'html.dmfocus-create [role="dialog"], html.dmfocus-create [role="dialog"] *,' +

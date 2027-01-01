@@ -1298,6 +1298,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String username() {
+            return prefs.getString(KEY_USERNAME, "");
+        }
+
+        @JavascriptInterface
         public boolean allowReposts() {
             return feed.allowReposts;
         }
