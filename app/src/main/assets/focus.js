@@ -2108,10 +2108,29 @@
     el.setAttribute('data-dmf-shift', String(need));
     el.style.setProperty('translate', need ? (-need) + 'px 0' : 'none', 'important');
   }
+  // Instagram sizes the viewer box from the screen height (9:16), pinned to
+  // the left, so on tall phones it stops short of the right edge and cuts off
+  // the reel's buttons. Stretch that box to the full width.
+  function fillWidth(media) {
+    var W = window.innerWidth;
+    for (var a = media.tagName === "VIDEO" ? media : media.parentElement, n = 0; a && a !== document.body && n < 14; a = a.parentElement, n++) {
+      if (a.hasAttribute('data-dmf-wide')) continue;
+      var r = a.getBoundingClientRect();
+      if (r.left > 2 || r.right >= W - 4 || r.right < W * 0.7) continue;
+      a.setAttribute('data-dmf-wide', '1');
+      a.style.setProperty('width', W + 'px', 'important');
+      a.style.setProperty('max-width', 'none', 'important');
+      a.style.setProperty('min-width', W + 'px', 'important');
+    }
+  }
   function fixStoryButtons() {
-    if (location.pathname.indexOf('/stories/') !== 0) return;
+    var onStories = location.pathname.indexOf('/stories/') === 0;
     var media = biggestMedia(document);
     if (!media) return;
+    // A reel opened from a chat plays full screen outside /stories/ too.
+    if (!onStories && !(media.tagName === 'VIDEO' &&
+        media.getBoundingClientRect().height > window.innerHeight * 0.6)) return;
+    fillWidth(media);
     var right = Math.min(clipRightOf(media), media.getBoundingClientRect().right);
     var like = document.querySelector('svg[aria-label="Like"], svg[aria-label="Unlike"]');
     if (like) {
