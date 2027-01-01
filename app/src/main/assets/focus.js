@@ -2091,10 +2091,19 @@
     }
     return right;
   }
-  function slideInside(el, right) {
+  function slideInside(el, right, media) {
+    // Never move anything that holds the picture itself: moving it moves the
+    // edge we measure against, and the whole story drifted off screen.
+    if (media && (el.contains(media) || el === document.body)) {
+      if (el.hasAttribute('data-dmf-shift')) {
+        el.removeAttribute('data-dmf-shift');
+        el.style.removeProperty('translate');
+      }
+      return;
+    }
     var applied = +(el.getAttribute('data-dmf-shift') || 0);
     var natural = el.getBoundingClientRect().right + applied;
-    var need = Math.max(0, Math.ceil(natural - right + 6));
+    var need = Math.min(120, Math.max(0, Math.ceil(natural - right + 6)));
     if (need === applied) return;
     el.setAttribute('data-dmf-shift', String(need));
     el.style.setProperty('translate', need ? (-need) + 'px 0' : 'none', 'important');
@@ -2106,17 +2115,17 @@
     var right = Math.min(clipRightOf(media), media.getBoundingClientRect().right);
     var like = document.querySelector('svg[aria-label="Like"], svg[aria-label="Unlike"]');
     if (like) {
-      var col = like;
+      var col = like, found = false;
       for (var n = 0; col && n < 12; n++, col = col.parentElement) {
-        if (col.querySelector('svg[aria-label="Comment"]')) break;
+        if (col.querySelector('svg[aria-label="Comment"]')) { found = true; break; }
       }
-      if (col && col !== document.body) slideInside(col, right);
+      if (found && col !== document.body) slideInside(col, right, media);
     }
     var sound = document.querySelectorAll('svg[aria-label]');
     for (var i = 0; i < sound.length; i++) {
       if (!/audio|mute|sound|volume/i.test(sound[i].getAttribute('aria-label'))) continue;
       var b = sound[i].closest('[role="button"], button') || sound[i];
-      slideInside(b, right);
+      slideInside(b, right, media);
     }
   }
   setInterval(function () { try { fixStoryButtons(); } catch (e) {} }, 300);
